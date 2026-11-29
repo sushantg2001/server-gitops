@@ -7,8 +7,8 @@
 # To change it, edit this file, then run `just seafile -e @<secrets file>`.
 #
 # NEVER run docker pull — pull_policy: never enforces local image use. The role
-# loads each image from a tarball in ~/seafile/images/ when it is missing.
-# Secrets below are interpolated from ~/seafile/.env, which the role writes
+# loads each image from a tarball in /root/seafile/images/ when it is missing.
+# Secrets below are interpolated from /root/seafile/.env, which the role writes
 # from the values passed in when it is applied. Nothing secret is in this repo.
 
 services:

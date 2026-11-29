@@ -12,7 +12,6 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
-  become: true
 
 # deb822 format, not the one-line `deb [...]` style: apt_repository is
 # deprecated and disappears in ansible-core 2.25. signed_by takes the key URL
@@ -27,7 +26,6 @@
     architectures: "{{ 'amd64' if ansible_architecture == 'x86_64' else ansible_architecture }}"
     signed_by: "https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg"
     state: present
-  become: true
 
 # The box was set up by hand with the old one-line format. Leaving both in
 # place makes apt warn about a duplicate source on every update.
@@ -35,21 +33,18 @@
   ansible.builtin.file:
     path: /etc/apt/sources.list.d/docker.list
     state: absent
-  become: true
 
 - name: Install Docker Engine and the compose plugin
   ansible.builtin.apt:
     name: "{{ docker_packages }}"
     state: present
     update_cache: true
-  become: true
 
 - name: Ensure Docker is running and enabled at boot
   ansible.builtin.systemd:
     name: docker
     state: started
     enabled: true
-  become: true
 
 # Required by the SDK-backed modules the service roles use — docker_login,
 # docker_image_info, docker_image_load, docker_prune. (docker_compose_v2 shells
@@ -59,7 +54,6 @@
   ansible.builtin.apt:
     name: python3-docker
     state: present
-  become: true
 
 # ── Directory skeleton ────────────────────────────────────────────────────────
 # mkdir -p semantics: creates what is missing, never removes or empties.
@@ -86,7 +80,6 @@
 # below matters — do not reorder these three tasks.
 - name: Configure the firewall
   when: manage_firewall | bool
-  become: true
   block:
     - name: Allow SSH, HTTP and HTTPS
       community.general.ufw:

@@ -99,19 +99,19 @@ diagnose:
 # Running containers
 [group('debug')]
 status:
-    @just _ssh 'docker ps --format "table {{{{.Names}}\t{{{{.Status}}\t{{{{.Image}}"'
+    @just _ssh 'sudo -n docker ps --format "table {{{{.Names}}\t{{{{.Status}}\t{{{{.Image}}"'
 
 # Images only — volumes are never touched
 [group('debug')]
 prune:
-    @just _ssh 'docker image prune -f'
+    @just _ssh 'sudo -n docker image prune -f'
 
 # just logs traefik | seafile | website | access
 [group('debug')]
 logs service:
     @just _ssh "{{ \
-        if service == 'access' { 'tail -f ~/traefik/logs/access.log' } \
-        else { 'docker logs -f ' + service } \
+        if service == 'access' { 'sudo -n tail -f /root/traefik/logs/access.log' } \
+        else { 'sudo -n docker logs -f ' + service } \
     }}"
 
 # Shell on the VM
@@ -132,12 +132,14 @@ seafile-snapshot:
     mkdir -p "$dir"
     for f in seahub_settings.py ccnet.conf seafile.conf seafdav.conf \
              seafevents.conf gunicorn.conf.py; do
-        scp -P "$VM_PORT" "$VM_USER@$VM_HOST:~/seafile/data/seafile/conf/$f" "$dir/$f"
+        ssh -p "$VM_PORT" "$VM_USER@$VM_HOST" "sudo -n cat /root/seafile/data/seafile/conf/$f" > "$dir/$f"
     done
-    scp -P "$VM_PORT" "$VM_USER@$VM_HOST:~/seafile/data/nginx/conf/seafile.nginx.conf" "$dir/nginx.conf"
+    ssh -p "$VM_PORT" "$VM_USER@$VM_HOST" "sudo -n cat /root/seafile/data/nginx/conf/seafile.nginx.conf" > "$dir/nginx.conf"
     echo "✓ Snapshot saved to $dir — commit it"
 
-# One place that knows how to reach the box.
+# One place that knows how to reach the box. Commands that read the services'
+# files or use Docker run with `sudo -n` and fixed /root paths, so they work the
+# same as root and as an admin user with passwordless sudo, and never prompt.
 #
 # CMD goes through `quote()` so it reaches ssh as a SINGLE argument. Without
 # that, the local shell eats it first: `~` expands to this machine's home, `&&`

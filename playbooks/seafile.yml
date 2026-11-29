@@ -8,6 +8,7 @@
 
 - name: Seafile
   hosts: all
+  become: "{{ not (gitops_readonly | bool) }}"
   gather_facts: true
   roles:
     - role: seafile
