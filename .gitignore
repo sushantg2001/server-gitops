@@ -1,0 +1,26 @@
+# Connection details for the VM. Nothing secret is committed.
+.env
+.env.local
+
+# Ansible
+*.retry
+
+# Certificates and logs live on the VM; if anything ever syncs them down,
+# keep them out.
+**/letsencrypt/
+**/logs/
+
+# NOTE: roles/seafile/files/snapshots/ is deliberately NOT ignored.
+# Those snapshots are meant to be committed — they are what lets a box be
+# rebuilt without redoing Seafile's setup wizard by hand.
+
+.DS_Store
+
+# Local secrets and Claude Code state
+.env.*
+!.env.example
+.claude/
+
+# Technical docs live outside the repo, and .local/ holds local-only scripts
+docs/
+.local/

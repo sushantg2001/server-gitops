@@ -1,0 +1,14 @@
+# playbooks/seafile.yml
+#
+#   just seafile -e @/tmp/seafile-secrets.yml
+#
+# Manages the compose file and .env only. Seafile owns ./data/ — including its
+# own conf/ — and nothing here writes into it. Reference copies of those conf
+# files live in roles/seafile/files/snapshots/.
+
+- name: Seafile
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: seafile
+      tags: [seafile]

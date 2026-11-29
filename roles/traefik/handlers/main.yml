@@ -1,0 +1,11 @@
+# roles/traefik/handlers/main.yml
+#
+# traefik.yml is static configuration — Traefik only reads it at startup, so a
+# change there has no effect until the container restarts. dynamic.yml and
+# auth.yml are hot-reloaded by the file provider and deliberately do not
+# notify this handler.
+
+- name: Restart Traefik
+  community.docker.docker_compose_v2:
+    project_src: "{{ traefik_dir }}"
+    state: restarted

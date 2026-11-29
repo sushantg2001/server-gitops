@@ -1,0 +1,17 @@
+# {{ traefik_dir }}/config/auth.yml
+# MANAGED BY ANSIBLE — edits on the VM are overwritten on the next run.
+# The value is traefik_dashboard_password_hash, passed in when the role is applied.
+#
+# Dashboard credentials only. Non-secret middleware lives in dynamic.yml;
+# Traefik loads every .yml in this directory, so the two never collide.
+#
+# The hash is written with literal $ signs. $$ escaping applies to compose
+# labels and env vars, not to a YAML file Traefik reads directly.
+
+http:
+  middlewares:
+    dashboard-auth:
+      basicAuth:
+        users:
+          - "{{ traefik_dashboard_password_hash }}"
+        realm: "{{ domain }}"

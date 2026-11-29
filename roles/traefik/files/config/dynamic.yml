@@ -1,0 +1,42 @@
+# Managed by Ansible — roles/traefik/files/config/dynamic.yml. Copied verbatim; edits on the VM are overwritten.
+# Non-secret configuration only, safe to commit. Dashboard credentials live in
+# auth.yml, which the traefik role writes from a value passed in when it is
+# applied.
+# Traefik loads ALL .yml files in this directory automatically.
+
+http:
+  middlewares:
+
+    # Applied by label to the website and Seafile routes:
+    # secure-headers@file
+    secure-headers:
+      headers:
+        forceSTSHeader: true
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        contentTypeNosniff: true
+        browserXssFilter: true
+        referrerPolicy: "strict-origin-when-cross-origin"
+        permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
+        customResponseHeaders:
+          X-Frame-Options: "SAMEORIGIN"
+          X-Content-Type-Options: "nosniff"
+
+    # Applied by label to the website route: www-redirect@file
+    www-redirect:
+      redirectRegex:
+        regex: "^https://www\\.sushantgupta\\.cloud/(.*)"
+        replacement: "https://sushantgupta.cloud/${1}"
+        permanent: true
+
+  routers:
+    traefik-dashboard:
+      rule: "Host(`traefik.sushantgupta.cloud`)"
+      entryPoints:
+        - websecure
+      service: api@internal
+      middlewares:
+        - dashboard-auth
+      tls:
+        certResolver: letsencrypt

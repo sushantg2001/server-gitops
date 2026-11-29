@@ -1,0 +1,13 @@
+# roles/seafile/defaults/main.yml
+#
+# The compose file sets pull_policy: never on all three images — they are
+# licensed/pinned and loaded from tarballs staged in {{ seafile_dir }}/images/.
+# Name and tarball must stay in sync with what docker-compose.yml requests.
+
+seafile_image_tarballs:
+  - name: docker.seadrive.org/seafileltd/seafile-pro-mc:10.0-latest
+    tarball: seafile-pro-mc-10.0.tar
+  - name: mariadb:10.11
+    tarball: mariadb-10.11.tar
+  - name: memcached:1.6.18
+    tarball: memcached-1.6.18.tar

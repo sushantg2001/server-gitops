@@ -1,0 +1,25 @@
+# site.yml
+#
+# The whole box, in the order it has to come up. Each service is its own
+# playbook under playbooks/ so it can be run on its own. This file gives that
+# set an order and a single entry point.
+#
+# Traefik comes first because it creates the traefik-public network every other
+# service attaches to as `external`.
+#
+#   just all                    everything, in this order
+#   just website sha256:...     one service
+#
+# Every role is idempotent: a second run in a row must report changed=0.
+#
+# Adding a service: write roles/<svc>/, add playbooks/<svc>.yml, import it
+# below and add a recipe to the justfile.
+
+- name: Base system
+  import_playbook: playbooks/base.yml
+- name: Traefik
+  import_playbook: playbooks/traefik.yml
+- name: Website
+  import_playbook: playbooks/website.yml
+- name: Seafile
+  import_playbook: playbooks/seafile.yml

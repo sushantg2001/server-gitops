@@ -1,0 +1,34 @@
+# {{ website_dir }}/docker-compose.yml
+# MANAGED BY ANSIBLE — edits on the VM are overwritten on the next run.
+# Source: roles/website/templates/docker-compose.yml.j2
+#
+# Pulls the pre-built image from GHCR and runs it behind Traefik.
+# PREREQUISITE: Traefik must be running (it owns the traefik-public network).
+
+services:
+  website:
+{% if website_image_digest | length > 0 %}
+    # Pinned by digest: the exact image the website's release scanned. A tag
+    # can be moved after the scan, a digest cannot.
+    image: {{ website_image }}@{{ website_image_digest }}
+{% else %}
+    # No digest supplied, so `just website` was run without one.
+    image: {{ website_image }}:latest
+    pull_policy: always
+{% endif %}
+    container_name: website
+    restart: unless-stopped
+    networks:
+      - traefik-public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.website.rule=Host(`{{ domain }}`) || Host(`www.{{ domain }}`)"
+      - "traefik.http.routers.website.entrypoints=websecure"
+      - "traefik.http.routers.website.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.website.middlewares=secure-headers@file,www-redirect@file"
+      - "traefik.http.services.website.loadbalancer.server.port=80"
+      - "traefik.docker.network=traefik-public"
+
+networks:
+  traefik-public:
+    external: true

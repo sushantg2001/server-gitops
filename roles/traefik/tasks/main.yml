@@ -1,0 +1,81 @@
+# roles/traefik/tasks/main.yml
+#
+# Must run before every other service role: it owns the traefik-public network
+# that they all attach to as `external`.
+#
+# NEVER TOUCHED: letsencrypt/ — the certs live there and nothing below writes
+# into that directory beyond ensuring acme.json exists with the right mode.
+
+# Fail fast and readably if the secrets are not there, rather than silently
+# templating an empty password hash into the dashboard's basic auth. They are passed in when the role is applied.
+#
+# Skipped under --check, so a dry run needs SSH but no secrets.
+- name: Require the Traefik secrets
+  ansible.builtin.assert:
+    that:
+      - traefik_dashboard_password_hash | default('', true) | length > 0
+    fail_msg: >-
+      Missing Traefik secrets. Pass them with -e @<secrets file>, a vars file
+      only you can read.
+    quiet: true
+  when: not ansible_check_mode
+
+# Static config (compose, traefik.yml, dynamic.yml) interpolates nothing, so
+# it is copied verbatim rather than templated — the files stay diffable
+# against Traefik's own documentation.
+- name: Copy Traefik compose file
+  ansible.builtin.copy:
+    src: docker-compose.yml
+    dest: "{{ traefik_dir }}/docker-compose.yml"
+    mode: "0644"
+  notify: Restart Traefik
+
+- name: Copy Traefik static config
+  ansible.builtin.copy:
+    src: traefik.yml
+    dest: "{{ traefik_dir }}/traefik.yml"
+    mode: "0644"
+  notify: Restart Traefik
+
+# Dynamic config is hot-reloaded by Traefik's file provider — no restart.
+- name: Copy Traefik dynamic config
+  ansible.builtin.copy:
+    src: config/dynamic.yml
+    dest: "{{ traefik_dir }}/config/dynamic.yml"
+    mode: "0644"
+
+# The one file here that carries a secret. Separate from dynamic.yml on
+# purpose: Traefik loads every .yml in config/, so the two never conflict.
+- name: Write Traefik dashboard credentials
+  ansible.builtin.template:
+    src: auth.yml.j2
+    dest: "{{ traefik_dir }}/config/auth.yml"
+    mode: "0600"
+  no_log: true
+
+# Traefik refuses to start if acme.json is group- or world-readable.
+# `touch` + mode is idempotent and never truncates an existing store.
+- name: Ensure the ACME certificate store exists with a private mode
+  ansible.builtin.file:
+    path: "{{ traefik_dir }}/letsencrypt/acme.json"
+    state: touch
+    mode: "0600"
+    access_time: preserve
+    modification_time: preserve
+
+# pull_policy: never in the compose file — the image is loaded from a tarball
+# rather than pulled, so make sure it is present before starting.
+- name: Check whether the Traefik image is already loaded
+  community.docker.docker_image_info:
+    name: traefik:v2.11
+  register: traefik_image
+
+- name: Load the Traefik image from its tarball
+  community.docker.docker_image_load:
+    path: "{{ traefik_dir }}/images/traefik-v2.11.tar"
+  when: traefik_image.images | length == 0
+
+- name: Start Traefik
+  community.docker.docker_compose_v2:
+    project_src: "{{ traefik_dir }}"
+    state: present

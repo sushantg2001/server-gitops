@@ -1,0 +1,17 @@
+# inventory.yml
+#
+# One host. Connection details come from the environment, not from this file.
+# The justfile reads them from the environment or from .env.local in the repo
+# root and passes the same three variables to every recipe.
+#
+#   VM_HOST  VM_USER  VM_PORT
+#
+# Defaults below are the current production box, so an empty environment still
+# targets the right machine rather than failing obscurely.
+
+all:
+  hosts:
+    vps:
+      ansible_host: "{{ lookup('env', 'VM_HOST') | default('sushantgupta.cloud', true) }}"
+      ansible_user: "{{ lookup('env', 'VM_USER') | default('root', true) }}"
+      ansible_port: "{{ lookup('env', 'VM_PORT') | default('22', true) }}"

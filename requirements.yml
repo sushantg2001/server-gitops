@@ -1,0 +1,14 @@
+# requirements.yml
+# Install with: just deps
+
+collections:
+  # docker_compose_v2, docker_login, docker_image_load — how services are started.
+  # Upper bound is deliberate: 4.0.0 removed docker_image's load/build/pull
+  # sub-features in favour of the split modules used here, so a future 5.x could
+  # move the goalposts again. Bump it on purpose, not by accident.
+  - name: community.docker
+    version: ">=4.0.0,<5.0.0"
+
+  # ufw — used by the base role's optional firewall management
+  - name: community.general
+    version: ">=8.0.0"

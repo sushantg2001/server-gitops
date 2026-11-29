@@ -1,0 +1,82 @@
+# Managed by Ansible — roles/seafile/files/docker-compose.yml. Copied verbatim; edits on the VM are overwritten.
+#
+# Seafile owns ./data/ entirely, including its own conf/. The role never writes
+# in there — reference copies of those conf files are kept in
+# roles/seafile/files/snapshots/ for rebuilding a box from scratch.
+#
+# To change it, edit this file, then run `just seafile -e @<secrets file>`.
+#
+# NEVER run docker pull — pull_policy: never enforces local image use. The role
+# loads each image from a tarball in ~/seafile/images/ when it is missing.
+# Secrets below are interpolated from ~/seafile/.env, which the role writes
+# from the values passed in when it is applied. Nothing secret is in this repo.
+
+services:
+  db:
+    image: mariadb:10.11
+    pull_policy: never
+    container_name: seafile-mysql
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
+      - MYSQL_LOG_CONSOLE=true
+      - MARIADB_AUTO_UPGRADE=1
+    volumes:
+      - ./mysql/db:/var/lib/mysql
+    networks:
+      - seafile-net
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  memcached:
+    image: memcached:1.6.18
+    pull_policy: never
+    container_name: seafile-memcached
+    restart: unless-stopped
+    entrypoint: memcached -m 256
+    networks:
+      - seafile-net
+
+  seafile:
+    image: docker.seadrive.org/seafileltd/seafile-pro-mc:10.0-latest
+    pull_policy: never
+    container_name: seafile
+    restart: unless-stopped
+    volumes:
+      # Single data volume — Seafile manages everything here, conf/ included.
+      # The role never writes inside it; snapshots in roles/seafile/files/
+      # snapshots/ are reference copies for rebuilding a box from scratch.
+      - ./data:/shared
+    environment:
+      - DB_HOST=db
+      - DB_ROOT_PASSWD=${DB_ROOT_PASSWORD}
+      - TIME_ZONE=Asia/Kolkata
+      - SEAFILE_ADMIN_EMAIL=${SEAFILE_ADMIN_EMAIL}
+      - SEAFILE_ADMIN_PASSWORD=${SEAFILE_ADMIN_PASSWORD}
+      - SEAFILE_SERVER_LETSENCRYPT=False
+      - SEAFILE_SERVER_HOSTNAME=storage.sushantgupta.cloud
+    depends_on:
+      db:
+        condition: service_healthy
+      memcached:
+        condition: service_started
+    networks:
+      - seafile-net
+      - traefik-public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.seafile.rule=Host(`storage.sushantgupta.cloud`)"
+      - "traefik.http.routers.seafile.entrypoints=websecure"
+      - "traefik.http.routers.seafile.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.seafile.middlewares=secure-headers@file"
+      - "traefik.http.services.seafile.loadbalancer.server.port=80"
+      - "traefik.docker.network=traefik-public"
+
+networks:
+  seafile-net:
+    driver: bridge
+  traefik-public:
+    external: true

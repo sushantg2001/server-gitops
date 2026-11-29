@@ -1,0 +1,13 @@
+# playbooks/traefik.yml
+#
+# The reverse proxy and TLS. Must run before any service that publishes a
+# route — it owns the traefik-public network the others join as `external`.
+#
+#   just traefik -e @/tmp/traefik-secrets.yml
+
+- name: Traefik
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: traefik
+      tags: [traefik]

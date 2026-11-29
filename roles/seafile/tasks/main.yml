@@ -1,0 +1,61 @@
+# roles/seafile/tasks/main.yml
+#
+# BOUNDARY — this role manages exactly two files: docker-compose.yml and .env.
+# It must NEVER manage:
+#   data/    Seafile writes its own conf/ in here and expects to own it
+#   mysql/   the database
+# Snapshots of Seafile's conf live in files/snapshots/ for reference and for
+# rebuilding a box from scratch; they are not pushed by this role.
+
+# Fail fast and readably if the secrets are not there, rather than silently
+# templating empty passwords into seafile's config. They are passed in when the role is applied.
+#
+# Skipped under --check, so a dry run needs SSH but no secrets.
+- name: Require the Seafile secrets
+  ansible.builtin.assert:
+    that:
+      - seafile_db_root_password | default('', true) | length > 0
+      - seafile_admin_email | default('', true) | length > 0
+      - seafile_admin_password | default('', true) | length > 0
+    fail_msg: >-
+      Missing Seafile secrets. Pass them with -e @<secrets file>, a vars file
+      only you can read.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Copy the Seafile compose file
+  ansible.builtin.copy:
+    src: docker-compose.yml
+    dest: "{{ seafile_dir }}/docker-compose.yml"
+    mode: "0644"
+
+- name: Write the Seafile environment file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ seafile_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+# pull_policy: never in the compose file — every image comes from a tarball in
+# images/. Loading is skipped when the image is already present, so this is a
+# no-op on every run after the first.
+- name: Check which Seafile images are already loaded
+  community.docker.docker_image_info:
+    name: "{{ item.name }}"
+  register: seafile_images
+  loop: "{{ seafile_image_tarballs }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Load missing Seafile images from tarballs
+  community.docker.docker_image_load:
+    path: "{{ seafile_dir }}/images/{{ item.item.tarball }}"
+  when: item.images | length == 0
+  loop: "{{ seafile_images.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Start Seafile
+  community.docker.docker_compose_v2:
+    project_src: "{{ seafile_dir }}"
+    state: present

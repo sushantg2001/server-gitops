@@ -1,0 +1,64 @@
+# group_vars/all/vars.yml
+# Non-secret configuration only. Nothing secret is committed here or anywhere
+# else in this repo. See the block at the bottom of this file.
+
+# ── Paths on the VM ───────────────────────────────────────────────────────────
+# Everything hangs off the SSH user's home, matching the layout the box
+# already has. Data directories under these are created by the services
+# themselves and are never managed by Ansible.
+base_dir: "{{ ansible_env.HOME }}"
+traefik_dir: "{{ base_dir }}/traefik"
+website_dir: "{{ base_dir }}/website"
+seafile_dir: "{{ base_dir }}/seafile"
+
+# ── Domains ───────────────────────────────────────────────────────────────────
+domain: sushantgupta.cloud
+acme_email: sushantg2001@gmail.com
+traefik_hostname: "traefik.{{ domain }}"
+seafile_hostname: "storage.{{ domain }}"
+
+# ── Website image ─────────────────────────────────────────────────────────────
+# The digest pins the exact image the website's release built and scanned, so
+# the box runs that image and not whatever :latest happens to point at.
+#
+#   just website sha256:...
+#
+# Left empty, the compose file falls back to :latest.
+website_image: ghcr.io/sushantg2001/website
+website_image_digest: ""
+
+# ── Firewall ──────────────────────────────────────────────────────────────────
+# OFF by default, deliberately. Enabling ufw on a box that is currently
+# unfirewalled is the one task in this playbook that can lock you out of your
+# own VM. Turn it on only once you have console access as a fallback:
+#
+#   just base -e manage_firewall=true
+manage_firewall: false
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# ── Secrets ───────────────────────────────────────────────────────────────────
+# These are NOT stored in this repo. They are passed in when a role is applied,
+# from a secrets file kept outside the repo:
+#
+#   just seafile -e @/tmp/seafile-secrets.yml
+#
+# There is no ansible-vault. This repo is public, and ansible-vault derives its
+# key with PBKDF2-HMAC-SHA256 at 10,000 iterations, roughly 60 times below
+# current guidance, so publishing the ciphertext would hand anyone unlimited
+# offline guesses at the password.
+#
+# Empty defaults exist so the asserts can produce a readable message rather
+# than an "undefined variable" traceback. Each role asserts only the secrets it
+# uses. `just check` skips the asserts, so it needs SSH but no secrets.
+traefik_dashboard_password_hash: ""
+
+seafile_db_root_password: ""
+seafile_admin_email: ""
+seafile_admin_password: ""

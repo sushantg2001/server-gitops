@@ -1,0 +1,41 @@
+# roles/website/tasks/main.yml
+#
+# Run with `just website sha256:...`, the digest from the website's release.
+
+# The login runs only when ghcr_token is given. Without it the box uses
+# whatever is already in its ~/.docker/config.json, which for a public image is
+# nothing at all.
+- name: Log in to GHCR
+  community.docker.docker_login:
+    registry_url: ghcr.io
+    username: "{{ ghcr_username }}"
+    password: "{{ ghcr_token }}"
+  when: ghcr_token is defined and ghcr_token | length > 0
+  no_log: true
+
+- name: Write the website compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ website_dir }}/docker-compose.yml"
+    mode: "0644"
+  register: website_compose
+
+# `pull: missing`, not `always`: a digest names its content exactly, so once the
+# image is local there is nothing new to fetch and a repeat run stays a genuine
+# no-op — which is what makes the changed=0 check meaningful. The :latest
+# fallback path handles staleness itself via pull_policy in the template.
+#
+# Recreate only when the compose file actually changed, i.e. when the digest
+# moved. Same digest, same containers, nothing restarts.
+- name: Deploy the website
+  community.docker.docker_compose_v2:
+    project_src: "{{ website_dir }}"
+    state: present
+    pull: missing
+    recreate: "{{ 'always' if website_compose.changed else 'auto' }}"
+
+- name: Remove dangling images left behind by the deploy
+  community.docker.docker_prune:
+    images: true
+    images_filters:
+      dangling: true

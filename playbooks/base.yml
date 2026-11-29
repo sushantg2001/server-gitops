@@ -1,0 +1,13 @@
+# playbooks/base.yml
+#
+# Packages, Docker Engine, the directory skeleton, and (opt-in) the firewall.
+# Every other playbook assumes this has run at least once.
+#
+#   just base
+
+- name: Base system
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: base
+      tags: [base]

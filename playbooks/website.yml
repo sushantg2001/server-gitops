@@ -1,0 +1,13 @@
+# playbooks/website.yml
+#
+#   just website sha256:abc...
+#
+# The digest pins the exact image the website's release built and scanned,
+# rather than whatever :latest points at by the time this runs.
+
+- name: Website
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: website
+      tags: [website]
