@@ -23,6 +23,8 @@ The maintainer's signed tag on that release starts the deploy:
 4. A service that fails goes back to the last published release, and the others keep the new one.
 5. When everything passes, the draft is published as the release.
 
+Every release says how its deploy went: a short summary in the release notes, and the full report attached as `deploy-report.md`. A failed deploy keeps its report on its draft release.
+
 The deploy workflow is in place and is switched on once the box and the GitHub settings are ready. Until then the maintainer applies changes from a laptop.
 
 `just --list` shows every recipe. `just ci` runs the same checks as CI.
