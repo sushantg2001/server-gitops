@@ -46,12 +46,15 @@
 
 # The one file here that carries a secret. Separate from dynamic.yml on
 # purpose: Traefik loads every .yml in config/, so the two never conflict.
+# Skipped under --check: a dry run has no secrets to render it with, and the
+# read-only user cannot read it anyway.
 - name: Write Traefik dashboard credentials
   ansible.builtin.template:
     src: auth.yml.j2
     dest: "{{ traefik_dir }}/config/auth.yml"
     mode: "0600"
   no_log: true
+  when: not ansible_check_mode
 
 # Traefik refuses to start if acme.json is group- or world-readable.
 # `touch` + mode is idempotent and never truncates an existing store.
@@ -63,19 +66,24 @@
     access_time: preserve
     modification_time: preserve
 
-# pull_policy: never in the compose file — the image is loaded from a tarball
-# rather than pulled, so make sure it is present before starting.
-- name: Check whether the Traefik image is already loaded
-  community.docker.docker_image_info:
-    name: traefik:v2.11
-  register: traefik_image
+# Everything that needs Docker is skipped in a read-only run, which logs in as
+# a user with no access to it.
+- name: Run Traefik
+  when: not (gitops_readonly | bool)
+  block:
+    # pull_policy: never in the compose file — the image is loaded from a
+    # tarball rather than pulled, so make sure it is present before starting.
+    - name: Check whether the Traefik image is already loaded
+      community.docker.docker_image_info:
+        name: traefik:v2.11
+      register: traefik_image
 
-- name: Load the Traefik image from its tarball
-  community.docker.docker_image_load:
-    path: "{{ traefik_dir }}/images/traefik-v2.11.tar"
-  when: traefik_image.images | length == 0
+    - name: Load the Traefik image from its tarball
+      community.docker.docker_image_load:
+        path: "{{ traefik_dir }}/images/traefik-v2.11.tar"
+      when: traefik_image.images | length == 0
 
-- name: Start Traefik
-  community.docker.docker_compose_v2:
-    project_src: "{{ traefik_dir }}"
-    state: present
+    - name: Start Traefik
+      community.docker.docker_compose_v2:
+        project_src: "{{ traefik_dir }}"
+        state: present

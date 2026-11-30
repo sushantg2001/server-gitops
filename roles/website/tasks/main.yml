@@ -21,7 +21,7 @@
     registry_url: ghcr.io
     username: "{{ ghcr_username }}"
     password: "{{ ghcr_token }}"
-  when: ghcr_token is defined and ghcr_token | length > 0
+  when: ghcr_token is defined and ghcr_token | length > 0 and not (gitops_readonly | bool)
   no_log: true
 
 - name: Write the website compose file
@@ -37,15 +37,20 @@
 #
 # Recreate only when the compose file actually changed, i.e. when the digest
 # moved. Same digest, same containers, nothing restarts.
-- name: Deploy the website
-  community.docker.docker_compose_v2:
-    project_src: "{{ website_dir }}"
-    state: present
-    pull: missing
-    recreate: "{{ 'always' if website_compose.changed else 'auto' }}"
+# Everything that needs Docker is skipped in a read-only run, which logs in as
+# a user with no access to it.
+- name: Run the website
+  when: not (gitops_readonly | bool)
+  block:
+    - name: Deploy the website
+      community.docker.docker_compose_v2:
+        project_src: "{{ website_dir }}"
+        state: present
+        pull: missing
+        recreate: "{{ 'always' if website_compose.changed else 'auto' }}"
 
-- name: Remove dangling images left behind by the deploy
-  community.docker.docker_prune:
-    images: true
-    images_filters:
-      dangling: true
+    - name: Remove dangling images left behind by the deploy
+      community.docker.docker_prune:
+        images: true
+        images_filters:
+          dangling: true
