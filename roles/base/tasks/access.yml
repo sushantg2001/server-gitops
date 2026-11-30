@@ -1,0 +1,242 @@
+# roles/base/tasks/access.yml
+#
+# Who may log in. Three users: my admin login on the YubiKey, and two CI users
+# that log in with short-lived keys checked by opkssh. See the Access block in
+# group_vars/all/vars.yml for what each one is for.
+#
+# The sshd hardening at the end is opt-in (manage_ssh_hardening) because it is
+# the one part here that can lock everyone out. Everything before it only adds.
+
+# Skipped under --check, so a dry run needs SSH but no admin settings.
+- name: Require the admin login settings
+  ansible.builtin.assert:
+    that:
+      - admin_user | default('', true) | length > 0
+      - admin_ssh_public_keys | default([], true) | length > 0
+    fail_msg: >-
+      Set admin_user and admin_ssh_public_keys in group_vars/all/vars.yml
+      before applying the base play, so the admin login exists before sshd is
+      locked down.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Install sudo and the tools for file access control lists
+  ansible.builtin.apt:
+    name:
+      - sudo
+      - acl
+    state: present
+
+# ── The admin user ────────────────────────────────────────────────────────────
+- name: Create the admin user
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+  when: admin_user | length > 0
+
+- name: Create the admin user's .ssh directory
+  ansible.builtin.file:
+    path: "/home/{{ admin_user }}/.ssh"
+    state: directory
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0700"
+  when: admin_user | length > 0
+
+- name: Authorize the admin user's keys
+  ansible.builtin.copy:
+    content: "{{ admin_ssh_public_keys | join('\n') }}\n"
+    dest: "/home/{{ admin_user }}/.ssh/authorized_keys"
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0600"
+  when: admin_user | length > 0
+
+- name: Give the admin user passwordless sudo
+  ansible.builtin.copy:
+    content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    dest: /etc/sudoers.d/90-gitops-admin
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  when: admin_user | length > 0
+
+# ── The CI users ──────────────────────────────────────────────────────────────
+# No authorized_keys file and no password: the only way in is a key opkssh
+# accepts for the matching environment. A locked password still allows a key
+# login, since sshd runs with UsePAM.
+- name: Create the CI deploy user
+  ansible.builtin.user:
+    name: "{{ ci_deploy_user }}"
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+
+- name: Give the CI deploy user passwordless sudo
+  ansible.builtin.copy:
+    content: "{{ ci_deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    dest: /etc/sudoers.d/90-gitops-deploy
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Create the CI check user
+  ansible.builtin.user:
+    name: "{{ ci_check_user }}"
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+
+# The empty string at the end is how sudoers says "no arguments allowed".
+- name: Let the CI check user run the state helper, and only that
+  ansible.builtin.copy:
+    content: "{{ ci_check_user }} ALL=(root) NOPASSWD: /usr/local/sbin/gitops-state \"\"\n"
+    dest: /etc/sudoers.d/90-gitops-check
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Install the state helper
+  ansible.builtin.copy:
+    src: gitops-state
+    dest: /usr/local/sbin/gitops-state
+    owner: root
+    group: root
+    mode: "0755"
+
+# The check user reads the managed files that hold no secret. base_dir is
+# root's home, so it needs traverse-only access to get in. The service
+# directories are 0755 and the files it must read are 0644. The files that hold
+# secrets stay 0600 and unreadable to it.
+- name: Read the ACL on the base directory
+  ansible.builtin.command: getfacl --omit-header --absolute-names "{{ base_dir }}"
+  register: base_acl
+  changed_when: false
+  check_mode: false
+
+- name: Let the CI check user traverse the base directory
+  ansible.builtin.command: setfacl -m "u:{{ ci_check_user }}:--x" "{{ base_dir }}"
+  when: ('user:' ~ ci_check_user ~ ':--x') not in base_acl.stdout
+  changed_when: true
+
+# ── opkssh ────────────────────────────────────────────────────────────────────
+- name: Check that opkssh ships a build for this CPU
+  ansible.builtin.assert:
+    that: opkssh_arch in opkssh_sha256
+    fail_msg: "No pinned opkssh build for {{ ansible_architecture }}."
+    quiet: true
+  vars:
+    opkssh_arch: "{{ 'amd64' if ansible_architecture == 'x86_64' else 'arm64' if ansible_architecture == 'aarch64' else ansible_architecture }}"
+
+- name: Create the group opkssh runs as
+  ansible.builtin.group:
+    name: opksshuser
+    system: true
+
+- name: Create the user opkssh runs as
+  ansible.builtin.user:
+    name: opksshuser
+    group: opksshuser
+    system: true
+    create_home: false
+    shell: /sbin/nologin
+
+# Not piped from a script: a fixed release, and a sha256 that GitHub published
+# for that release asset.
+- name: Install opkssh
+  ansible.builtin.get_url:
+    url: "https://github.com/openpubkey/opkssh/releases/download/{{ opkssh_version }}/opkssh-linux-{{ opkssh_arch }}"
+    dest: /usr/local/bin/opkssh
+    checksum: "sha256:{{ opkssh_sha256[opkssh_arch] }}"
+    owner: root
+    group: opksshuser
+    mode: "0755"
+  vars:
+    opkssh_arch: "{{ 'amd64' if ansible_architecture == 'x86_64' else 'arm64' }}"
+
+- name: Create the opkssh configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: opksshuser
+    mode: "0750"
+  loop:
+    - /etc/opk
+    - /etc/opk/policy.d
+
+- name: Trust GitHub's token issuer
+  ansible.builtin.template:
+    src: opk-providers.j2
+    dest: /etc/opk/providers
+    owner: root
+    group: opksshuser
+    mode: "0640"
+
+- name: Say which token subject may log in as which user
+  ansible.builtin.template:
+    src: opk-auth_id.j2
+    dest: /etc/opk/auth_id
+    owner: root
+    group: opksshuser
+    mode: "0640"
+
+- name: Create opkssh's empty config file and log
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ item.path }}"
+    force: false
+    owner: root
+    group: opksshuser
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/opk/config.yml, mode: "0640" }
+    - { path: /var/log/opkssh.log, mode: "0660" }
+
+# ── sshd (opt-in) ─────────────────────────────────────────────────────────────
+- name: Harden sshd
+  when: manage_ssh_hardening | bool
+  block:
+    # Without these, AllowUsers would leave no way in.
+    - name: Require a working admin login before sshd is locked down
+      ansible.builtin.assert:
+        that:
+          - admin_user | default('', true) | length > 0
+          - admin_ssh_public_keys | default([], true) | length > 0
+        fail_msg: Set admin_user and admin_ssh_public_keys before turning on manage_ssh_hardening.
+        quiet: true
+
+    - name: Write the sshd settings
+      ansible.builtin.template:
+        src: sshd-gitops.conf.j2
+        dest: /etc/ssh/sshd_config.d/10-gitops.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: sshd -t -f %s
+      notify: Reload sshd
+
+    # sshd keeps the first value it reads for a setting. This catches any other
+    # file that wins, such as one cloud-init wrote, before the reload cuts the
+    # session that would have shown it.
+    - name: Read the effective sshd settings
+      ansible.builtin.command: sshd -T
+      register: base_sshd_effective
+      changed_when: false
+      check_mode: false
+
+    - name: Check that the settings took effect
+      ansible.builtin.assert:
+        that:
+          - "'permitrootlogin no' in base_sshd_effective.stdout"
+          - "'passwordauthentication no' in base_sshd_effective.stdout"
+          - "'kbdinteractiveauthentication no' in base_sshd_effective.stdout"
+          - "'authorizedkeyscommand /usr/local/bin/opkssh verify %u %k %t' in base_sshd_effective.stdout"
+        fail_msg: Another sshd file overrides 10-gitops.conf. Find it with sshd -T and fix it first.
+        quiet: true
+      when: not ansible_check_mode

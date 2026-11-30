@@ -42,6 +42,56 @@ manage_firewall: false
 # check will set it, logging in as a user that has no sudo.
 gitops_readonly: false
 
+# ── Access ────────────────────────────────────────────────────────────────────
+# Who may log in to the box, and how. CI logs in without a stored key: opkssh
+# on the box checks a short-lived key against GitHub's OIDC token for the job,
+# and the job's environment decides the user.
+#
+#   admin       my login, on the YubiKey. Passwordless sudo. Break-glass.
+#   deploy      CI apply jobs. Passwordless sudo. Only a job in the deploy
+#               environment can log in as it.
+#   check       CI preview and drift jobs. No sudo and no Docker. It reads only
+#               configuration that holds no secret, and runs one fixed helper
+#               that prints each container's image and state. Only a job in the
+#               check environment can log in as it.
+#
+# Set these before the first apply of the base play.
+admin_user: ""
+admin_ssh_public_keys: []
+
+ci_repo: sushantg2001/server-gitops
+ci_deploy_user: deploy
+ci_check_user: check
+
+# One line per login in /etc/opk/auth_id: the Linux user, and the token subject
+# that may log in as it.
+ci_logins:
+  - principal: "{{ ci_deploy_user }}"
+    identity: "repo:{{ ci_repo }}:environment:deploy"
+  - principal: "{{ ci_check_user }}"
+    identity: "repo:{{ ci_repo }}:environment:check"
+
+# opkssh, pinned to a release and checked against its sha256. CI installs the
+# same version from here. `oidc` makes a CI key expire with its token.
+opkssh_version: v0.20.0
+opkssh_sha256:
+  amd64: 1744460367ec1c79f78bde7398737b44556d167957134666107133d6ccadc846
+  arm64: 554031d65fd10cf4469de00619811c7526a1f1e9d6e1671496ea3d0d8de43e84
+opkssh_github_issuer: https://token.actions.githubusercontent.com
+opkssh_github_client_id: github
+opkssh_key_expiry: oidc
+
+# OFF by default, deliberately, like the firewall: with this on and no working
+# admin login, the next sshd reload locks everyone out. Run the base play once
+# without it, log in as the admin user from a second terminal, then:
+#
+#   just base -e manage_ssh_hardening=true
+#
+# It turns off root login, passwords and keyboard-interactive login, limits
+# logins to the three users above, and lets opkssh check CI keys.
+manage_ssh_hardening: false
+sshd_service_name: ssh
+
 # ── Docker ────────────────────────────────────────────────────────────────────
 docker_packages:
   - docker-ce

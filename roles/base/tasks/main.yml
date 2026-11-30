@@ -1,106 +1,14 @@
 # roles/base/tasks/main.yml
 #
-# Everything the box needs before any service role runs: packages, Docker
-# Engine, the directory skeleton, and (opt-in) the firewall.
+# Two halves, both root-only, so a read-only run (gitops_readonly, as the user
+# that has no sudo) skips both:
+#   system.yml  packages, Docker Engine, the directory skeleton, the firewall
+#   access.yml  the admin and CI users, opkssh, and the sshd hardening
 
-- name: Install prerequisites for the Docker apt repo
-  ansible.builtin.apt:
-    name:
-      - ca-certificates
-      - curl
-      - gnupg
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
+- name: Install packages, Docker and the directory skeleton
+  ansible.builtin.import_tasks: system.yml
+  when: not (gitops_readonly | bool)
 
-# deb822 format, not the one-line `deb [...]` style: apt_repository is
-# deprecated and disappears in ansible-core 2.25. signed_by takes the key URL
-# directly, so no separate keyring task is needed.
-- name: Add the Docker apt repository
-  ansible.builtin.deb822_repository:
-    name: docker
-    types: [deb]
-    uris: "https://download.docker.com/linux/{{ ansible_distribution | lower }}"
-    suites: "{{ ansible_distribution_release }}"
-    components: [stable]
-    architectures: "{{ 'amd64' if ansible_architecture == 'x86_64' else ansible_architecture }}"
-    signed_by: "https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg"
-    state: present
-
-# The box was set up by hand with the old one-line format. Leaving both in
-# place makes apt warn about a duplicate source on every update.
-- name: Remove the legacy one-line Docker source
-  ansible.builtin.file:
-    path: /etc/apt/sources.list.d/docker.list
-    state: absent
-
-- name: Install Docker Engine and the compose plugin
-  ansible.builtin.apt:
-    name: "{{ docker_packages }}"
-    state: present
-    update_cache: true
-
-- name: Ensure Docker is running and enabled at boot
-  ansible.builtin.systemd:
-    name: docker
-    state: started
-    enabled: true
-
-# Required by the SDK-backed modules the service roles use — docker_login,
-# docker_image_info, docker_image_load, docker_prune. (docker_compose_v2 shells
-# out to the compose plugin and needs nothing extra.) Without this the first
-# run fails with "Failed to import the required Python library (Docker SDK)".
-- name: Install the Docker SDK for Python
-  ansible.builtin.apt:
-    name: python3-docker
-    state: present
-
-# ── Directory skeleton ────────────────────────────────────────────────────────
-# mkdir -p semantics: creates what is missing, never removes or empties.
-# Data directories (seafile/data, seafile/mysql, traefik/letsencrypt) are
-# listed so they exist on a fresh box, but nothing here ever writes into them.
-- name: Create the service directory skeleton
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    mode: "0755"
-  loop:
-    - "{{ traefik_dir }}"
-    - "{{ traefik_dir }}/config"
-    - "{{ traefik_dir }}/letsencrypt"
-    - "{{ traefik_dir }}/logs"
-    - "{{ traefik_dir }}/images"
-    - "{{ website_dir }}"
-    - "{{ seafile_dir }}"
-    - "{{ seafile_dir }}/images"
-
-# ── Firewall (opt-in) ─────────────────────────────────────────────────────────
-# Guarded by manage_firewall, default false. See group_vars/all/vars.yml for
-# why. SSH is allowed before the default-deny policy is set, so the ordering
-# below matters — do not reorder these three tasks.
-- name: Configure the firewall
-  when: manage_firewall | bool
-  block:
-    - name: Allow SSH, HTTP and HTTPS
-      community.general.ufw:
-        rule: allow
-        port: "{{ item }}"
-        proto: tcp
-      loop:
-        - "{{ ansible_port | default(22) }}"
-        - "80"
-        - "443"
-
-    - name: Default-deny incoming traffic
-      community.general.ufw:
-        direction: incoming
-        policy: deny
-
-    - name: Allow outgoing traffic
-      community.general.ufw:
-        direction: outgoing
-        policy: allow
-
-    - name: Enable ufw
-      community.general.ufw:
-        state: enabled
+- name: Set up the users and SSH access
+  ansible.builtin.import_tasks: access.yml
+  when: not (gitops_readonly | bool)
