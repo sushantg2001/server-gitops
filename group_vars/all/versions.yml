@@ -1,0 +1,16 @@
+# group_vars/all/versions.yml
+#
+# The image the website runs, pinned by digest. A tag can be moved after the
+# website's release scanned the image, and a digest cannot. This file is what a
+# deploy applies: the website's release opens a pull request that changes the
+# digest, CI checks that the image exists and was built by the website's
+# release workflow, and the next release deploys it.
+#
+# The images that still load from tarballs (Traefik, Seafile, MariaDB and
+# memcached) are pinned by tag in their compose files until each service moves
+# off them.
+#
+# Keep the two keys on their own lines: the bump workflow rewrites the digest.
+
+website_image: ghcr.io/sushantg2001/website
+website_image_digest: sha256:5e9530787279ef9194835f760167ae77f1649902927157cc3b383287afd3e354

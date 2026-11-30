@@ -2,6 +2,17 @@
 #
 # Run with `just website sha256:...`, the digest from the website's release.
 
+# Skipped under --check, so a dry run needs SSH but no digest override.
+- name: Require a pinned image digest
+  ansible.builtin.assert:
+    that:
+      - website_image_digest | default('', true) is match('^sha256:[0-9a-f]{64}$')
+    fail_msg: >-
+      website_image_digest must be sha256: and 64 hex characters. It comes from
+      group_vars/all/versions.yml, or -e website_image_digest=... for one run.
+    quiet: true
+  when: not ansible_check_mode
+
 # The login runs only when ghcr_token is given. Without it the box uses
 # whatever is already in root's ~/.docker/config.json, which for a public image is
 # nothing at all.
@@ -22,8 +33,7 @@
 
 # `pull: missing`, not `always`: a digest names its content exactly, so once the
 # image is local there is nothing new to fetch and a repeat run stays a genuine
-# no-op — which is what makes the changed=0 check meaningful. The :latest
-# fallback path handles staleness itself via pull_policy in the template.
+# no-op — which is what makes the changed=0 check meaningful.
 #
 # Recreate only when the compose file actually changed, i.e. when the digest
 # moved. Same digest, same containers, nothing restarts.
