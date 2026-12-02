@@ -22,7 +22,7 @@ An urgent fix is an ordinary `fix/<slug>` pull request. There is no separate hot
 
 ## Collaboration
 
-Right now collaboration means opening pull requests: fork the repo, or push a `<type>/<slug>` branch if you were invited, then open a pull request. You do not need to sign commits. Only the maintainer merges and tags. `claude/*` branches are local only and GitHub rejects them.
+Right now collaboration means opening pull requests: fork the repo, or push a `<type>/<slug>` branch if you were invited, then open a pull request. You do not need to sign commits. Only the maintainer merges and tags.
 
 ## Releases
 
