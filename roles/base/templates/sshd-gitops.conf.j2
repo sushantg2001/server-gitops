@@ -1,0 +1,12 @@
+# Managed by Ansible: roles/base/templates/sshd-gitops.conf.j2. Edits are overwritten.
+# Named 10- so it is read before cloud-init's 50- file, and sshd keeps the first
+# value it reads for each setting.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowUsers {{ admin_user }} {{ ci_deploy_user }} {{ ci_check_user }}
+
+# CI logs in with a short-lived key that opkssh checks against GitHub's token.
+AuthorizedKeysCommand /usr/local/bin/opkssh verify %u %k %t
+AuthorizedKeysCommandUser opksshuser
