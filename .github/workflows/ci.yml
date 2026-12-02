@@ -1,5 +1,8 @@
-# Runs the repo's gates on every PR and on main. Keep every check behind one command
-# (make ci, just check, bun run check, ...) so a green run locally means a green pipeline.
+# Runs the repo's gates on every PR and on main. Every check is also a command
+# you can run locally, so a green run locally means a green pipeline.
+#
+# None of these jobs holds a secret, uses an environment or reaches the box:
+# the roles are applied to the runner, with fake values.
 name: CI
 
 on:
@@ -15,17 +18,88 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Static: the code is well formed before anything runs.
   check:
     name: Check
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
-      - name: Install Ansible and ansible-lint
-        run: pip install ansible-core ansible-lint
-      - name: Gates
+      - name: Install the linters
+        run: pip install ansible-core ansible-lint yamllint actionlint-py shellcheck-py
+      - name: Ansible lint and playbook syntax
         run: just ci
+      - name: YAML lint
+        run: yamllint .
+      - name: Workflow lint
+        run: actionlint
+      - name: Shell lint
+        run: shellcheck tests/*.sh scripts/*.sh
+      - name: Compose files render and validate
+        run: tests/render-compose.sh
+      - name: No secrets in the repo
+        run: tests/scan-secrets.sh
+
+  # Provenance: every image the change names exists, pulls, and is the one expected.
+  provenance:
+    name: Provenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Pinned images exist and were built by their release workflow
+        run: scripts/verify-images.sh
+
+  # Integration: the real roles apply cleanly to a throwaway target and the
+  # services answer. Seafile is not run here: its image comes from Seafile's own
+  # registry, so its compose file is validated by the Check job instead.
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ANSIBLE_FORCE_COLOR: "0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install Ansible and its collections
+        run: |
+          pip install ansible-core
+          ansible-galaxy collection install -r requirements.yml
+      # The roles' Docker modules run on the system Python, as they do on the box.
+      - name: Install the Docker SDK for the system Python
+        run: sudo apt-get update && sudo apt-get install -y python3-docker
+      # The Traefik role loads its image from a tarball when it is missing. The
+      # tarball is not in the repo, so the image is pulled and the load is skipped.
+      - name: Pull the Traefik image
+        run: docker pull traefik:v2.11
+      - name: Prepare the runner like the base play leaves a box
+        run: ansible-playbook -i tests/inventory.yml tests/prepare.yml -e @tests/overrides.yml
+      - name: Apply Traefik, then the website
+        run: |
+          ansible-playbook -i tests/inventory.yml \
+            -e @tests/overrides.yml -e @tests/fake-secrets.yml \
+            playbooks/traefik.yml playbooks/website.yml
+      - name: Smoke checks through Traefik
+        run: MODE=local tests/smoke.sh traefik website
+      - name: A second run changes nothing
+        run: |
+          ansible-playbook -i tests/inventory.yml \
+            -e @tests/overrides.yml -e @tests/fake-secrets.yml \
+            playbooks/traefik.yml playbooks/website.yml | tee second-run.log
+          grep -E 'changed=0 ' second-run.log
+          ! grep -E 'changed=[1-9]' second-run.log
+      - name: Container logs
+        if: failure()
+        run: |
+          docker ps --all
+          docker logs traefik 2>&1 | tail -n 50 || true
+          docker logs website 2>&1 | tail -n 50 || true

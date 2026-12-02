@@ -1,0 +1,23 @@
+# tests/prepare.yml
+#
+# What the base play would have left behind, without running it: the base play
+# installs Docker and apt packages, which the runner already has. Creates the
+# service directories, so the roles under test find them as on the box.
+
+- name: Prepare the runner like the base play leaves a box
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Create the service directory skeleton
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ traefik_dir }}"
+        - "{{ traefik_dir }}/config"
+        - "{{ traefik_dir }}/letsencrypt"
+        - "{{ traefik_dir }}/logs"
+        - "{{ traefik_dir }}/images"
+        - "{{ website_dir }}"
