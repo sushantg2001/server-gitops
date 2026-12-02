@@ -29,33 +29,41 @@
     dest: "{{ seafile_dir }}/docker-compose.yml"
     mode: "0644"
 
+# Skipped under --check: a dry run has no secrets to render it with, and the
+# read-only user cannot read it anyway.
 - name: Write the Seafile environment file
   ansible.builtin.template:
     src: env.j2
     dest: "{{ seafile_dir }}/.env"
     mode: "0600"
   no_log: true
+  when: not ansible_check_mode
 
-# pull_policy: never in the compose file — every image comes from a tarball in
-# images/. Loading is skipped when the image is already present, so this is a
-# no-op on every run after the first.
-- name: Check which Seafile images are already loaded
-  community.docker.docker_image_info:
-    name: "{{ item.name }}"
-  register: seafile_images
-  loop: "{{ seafile_image_tarballs }}"
-  loop_control:
-    label: "{{ item.name }}"
+# Everything that needs Docker is skipped in a read-only run, which logs in as
+# a user with no access to it.
+- name: Run Seafile
+  when: not (gitops_readonly | bool)
+  block:
+    # pull_policy: never in the compose file — every image comes from a tarball
+    # in images/. Loading is skipped when the image is already present, so this
+    # is a no-op on every run after the first.
+    - name: Check which Seafile images are already loaded
+      community.docker.docker_image_info:
+        name: "{{ item.name }}"
+      register: seafile_images
+      loop: "{{ seafile_image_tarballs }}"
+      loop_control:
+        label: "{{ item.name }}"
 
-- name: Load missing Seafile images from tarballs
-  community.docker.docker_image_load:
-    path: "{{ seafile_dir }}/images/{{ item.item.tarball }}"
-  when: item.images | length == 0
-  loop: "{{ seafile_images.results }}"
-  loop_control:
-    label: "{{ item.item.name }}"
+    - name: Load missing Seafile images from tarballs
+      community.docker.docker_image_load:
+        path: "{{ seafile_dir }}/images/{{ item.item.tarball }}"
+      when: item.images | length == 0
+      loop: "{{ seafile_images.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
 
-- name: Start Seafile
-  community.docker.docker_compose_v2:
-    project_src: "{{ seafile_dir }}"
-    state: present
+    - name: Start Seafile
+      community.docker.docker_compose_v2:
+        project_src: "{{ seafile_dir }}"
+        state: present

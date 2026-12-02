@@ -1,0 +1,55 @@
+# Log in to the box without a stored key.
+#
+# opkssh trades this job's GitHub OIDC token for a short-lived SSH key. The box
+# accepts the key only for the user that the job's environment is allowed to
+# be: deploy for a job in the deploy environment, check for one in the check
+# environment (see ci_logins in group_vars/all/vars.yml). The job needs
+# `id-token: write`.
+#
+# Needs VM_HOST, VM_PORT and VM_KNOWN_HOSTS as repository variables, passed in
+# as env by the calling job. Sets VM_USER, VM_HOST and VM_PORT for later steps.
+name: Log in to the box
+description: Log in to the VPS with a short-lived key tied to this job's GitHub token
+
+inputs:
+  user:
+    description: The user to log in as, deploy or check
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install opkssh, pinned to the version the box runs
+      shell: bash
+      run: |
+        version="$(sed -n 's/^opkssh_version: *//p' group_vars/all/vars.yml)"
+        sha256="$(awk '/^opkssh_sha256:/ { f = 1; next } f && /^  amd64:/ { print $2; exit }' group_vars/all/vars.yml)"
+        [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no opkssh_version in group_vars/all/vars.yml"; exit 1; }
+        [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no opkssh_sha256 in group_vars/all/vars.yml"; exit 1; }
+        curl -fsSL -o "$RUNNER_TEMP/opkssh" "https://github.com/openpubkey/opkssh/releases/download/$version/opkssh-linux-amd64"
+        echo "$sha256  $RUNNER_TEMP/opkssh" | sha256sum --check --status
+        sudo install -m 0755 "$RUNNER_TEMP/opkssh" /usr/local/bin/opkssh
+
+    - name: Pin the box's host key
+      shell: bash
+      run: |
+        [ -n "${VM_KNOWN_HOSTS:-}" ] || { echo "::error::the VM_KNOWN_HOSTS variable is not set"; exit 1; }
+        install -m 700 -d ~/.ssh
+        printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
+        {
+          echo "VM_HOST=${VM_HOST:?the VM_HOST variable is not set}"
+          echo "VM_PORT=${VM_PORT:-22}"
+          echo "VM_USER=$LOGIN_USER"
+        } >> "$GITHUB_ENV"
+      env:
+        LOGIN_USER: ${{ inputs.user }}
+
+    - name: Log in with this job's token
+      shell: bash
+      run: opkssh login github
+
+    - name: Check that the login works
+      shell: bash
+      run: ssh -o BatchMode=yes -p "${VM_PORT:-22}" "$LOGIN_USER@$VM_HOST" 'id -un'
+      env:
+        LOGIN_USER: ${{ inputs.user }}
