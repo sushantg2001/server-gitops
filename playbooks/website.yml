@@ -3,7 +3,8 @@
 #   just website sha256:abc...
 #
 # The digest pins the exact image the website's release built and scanned,
-# rather than whatever :latest points at by the time this runs.
+# rather than whatever a tag points at by the time this runs. With no digest,
+# the one in group_vars/all/versions.yml is used.
 
 - name: Website
   hosts: all
