@@ -1,0 +1,136 @@
+# Started by the website repo's release workflow, with the image it just checked and scanned.
+# It opens the pull request that moves the website to that image, and nothing more.
+#
+#   image_digest   sha256:... of the image
+#   tag            the website's release, such as 2026.11.15
+#   commit         the full commit the website's release workflow built it from
+#
+# The website's release workflow is not trusted with what it says. The inputs are checked for
+# their shape, and the image's attestation is verified against the website repo, its image
+# workflow and that commit, before any pull request exists. The branch and the pull request are
+# written by this repo's own bot App, installed on this repo only, so that CI runs on the pull
+# request like any other. The pull request is titled as a feature, so a website release starts a
+# minor release here, and a chore would start none. Merging it only moves the digest in
+# group_vars/all/versions.yml. The deploy happens at the next signed release tag.
+#
+# workflow_dispatch only starts workflows on the default branch, so this file must be on main
+# before the website's release can start it.
+name: Bump website
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_digest:
+        description: Digest of the website image, sha256:...
+        type: string
+        required: true
+      tag:
+        description: The website's release, such as 2026.11.15
+        type: string
+        required: true
+      commit:
+        description: The commit the image was built from
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump-website
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE_DIGEST: ${{ inputs.image_digest }}
+      TAG: ${{ inputs.tag }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      # The inputs reach scripts through env, never through ${{ }} inside a run.
+      - name: The inputs have the right shape
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::image_digest is not sha256: and 64 hex characters"; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit is not 40 hex characters"; exit 1; }
+          [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::tag is not a version"; exit 1; }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: The image exists and was built by the website's release workflow from that commit
+        run: scripts/verify-images.sh
+
+  bump:
+    name: Open the pull request
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # BOT_APP_PRIVATE_KEY lives in this environment, which only main can use.
+    environment: bump
+    steps:
+      - name: Mint a short-lived token for this repo only
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        with:
+          app-id: ${{ vars.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+      - name: Move the digest on a branch, and open or update the pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
+          WEBSITE_REPO: ${{ github.repository_owner }}/Personal-Web-application
+        run: |
+          # The inputs were checked by the validate job, and are checked again here: this job
+          # holds the token that can write.
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] \
+            || { echo "::error::an input has the wrong shape"; exit 1; }
+
+          bot_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+          branch="feat/website-$TAG"
+          git switch --create "$branch" origin/main
+          sed -i -E "s|^(website_image_digest:).*|\1 $IMAGE_DIGEST|" group_vars/all/versions.yml
+          if git diff --quiet; then
+            echo "::notice::main already pins $IMAGE_DIGEST, so there is nothing to bump."
+            exit 0
+          fi
+
+          title="feat(website): deploy $TAG"
+          git commit --all --message "$title" --message "Image $IMAGE_DIGEST, built from $COMMIT."
+          # The branch is the bot's own, so a second release of the same tag just replaces it.
+          git push --force origin "$branch"
+
+          cat > body.md <<BODY
+          ## Summary
+
+          Moves the website to release $TAG.
+
+          - **Image:** \`$IMAGE_DIGEST\`
+          - **Built from:** \`$COMMIT\`
+          - **Website release:** https://github.com/$WEBSITE_REPO/releases/tag/$TAG
+
+          The image was checked and scanned in the website repo, and this repo verified its attestation
+          against that repo, its image workflow and that commit before opening this pull request.
+
+          Merging it only moves the digest. It goes live with the next signed release tag.
+          BODY
+
+          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$title" --body-file body.md
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body-file body.md
+          fi
