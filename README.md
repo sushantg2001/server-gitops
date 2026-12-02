@@ -29,6 +29,8 @@ The deploy workflow is in place and is switched on once the box and the GitHub s
 
 A website release opens a pull request here by itself, titled `feat(website): deploy <version>`, that moves the website's image digest in `group_vars/all/versions.yml`. The image's attestation is verified first. The maintainer reviews and merges it like any other, and it goes live with the next release.
 
+Every night a read-only check compares the box with the last published release, and a failed run is the alert that something was changed by hand.
+
 `just --list` shows every recipe. `just ci` runs the same checks as CI.
 
 ## More
