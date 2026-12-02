@@ -3,10 +3,12 @@
 # else in this repo. See the block at the bottom of this file.
 
 # ── Paths on the VM ───────────────────────────────────────────────────────────
-# Everything hangs off the SSH user's home, matching the layout the box
-# already has. Data directories under these are created by the services
-# themselves and are never managed by Ansible.
-base_dir: "{{ ansible_env.HOME }}"
+# Fixed at /root, where the services on the box already live. It must not
+# follow the login user's home: once CI logs in as its own user, a path built
+# from the home directory would point every service at new, empty directories.
+# Data directories under these are created by the services themselves and are
+# never managed by Ansible.
+base_dir: /root
 traefik_dir: "{{ base_dir }}/traefik"
 website_dir: "{{ base_dir }}/website"
 seafile_dir: "{{ base_dir }}/seafile"
@@ -34,6 +36,11 @@ website_image_digest: ""
 #
 #   just base -e manage_firewall=true
 manage_firewall: false
+
+# ── Read-only runs ────────────────────────────────────────────────────────────
+# Every play becomes root unless this is true. The preview and the nightly drift
+# check will set it, logging in as a user that has no sudo.
+gitops_readonly: false
 
 # ── Docker ────────────────────────────────────────────────────────────────────
 docker_packages:

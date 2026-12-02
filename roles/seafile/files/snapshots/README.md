@@ -1,7 +1,7 @@
 # Seafile conf snapshots
 
 Reference copies of the config files **Seafile writes for itself** inside
-`~/seafile/data/seafile/conf/`. Nothing in the `seafile` role pushes these —
+`/root/seafile/data/seafile/conf/`. Nothing in the `seafile` role pushes these —
 they exist so a box can be rebuilt from scratch without re-doing the setup
 wizard by hand.
 

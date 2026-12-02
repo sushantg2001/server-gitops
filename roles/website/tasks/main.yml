@@ -3,7 +3,7 @@
 # Run with `just website sha256:...`, the digest from the website's release.
 
 # The login runs only when ghcr_token is given. Without it the box uses
-# whatever is already in its ~/.docker/config.json, which for a public image is
+# whatever is already in root's ~/.docker/config.json, which for a public image is
 # nothing at all.
 - name: Log in to GHCR
   community.docker.docker_login:
