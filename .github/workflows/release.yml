@@ -182,6 +182,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      changed: ${{ steps.files.outputs.changed }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -195,6 +197,7 @@ jobs:
         with:
           user: check
       - name: What would change in the managed files
+        id: files
         run: scripts/check-box.sh --tags "$SERVICES"
         env:
           SERVICES: ${{ needs.scope.outputs.services }}
@@ -233,6 +236,7 @@ jobs:
       SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
     outputs:
       changed: ${{ steps.apply.outputs.changed }}
+      smoke: ${{ steps.apply.outputs.smoke }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -258,6 +262,7 @@ jobs:
       TRAEFIK_DASHBOARD_PASSWORD_HASH: ${{ secrets.TRAEFIK_DASHBOARD_PASSWORD_HASH }}
     outputs:
       changed: ${{ steps.apply.outputs.changed }}
+      smoke: ${{ steps.apply.outputs.smoke }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -283,6 +288,7 @@ jobs:
       SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
     outputs:
       changed: ${{ steps.apply.outputs.changed }}
+      smoke: ${{ steps.apply.outputs.smoke }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -310,6 +316,7 @@ jobs:
       SEAFILE_ADMIN_PASSWORD: ${{ secrets.SEAFILE_ADMIN_PASSWORD }}
     outputs:
       changed: ${{ steps.apply.outputs.changed }}
+      smoke: ${{ steps.apply.outputs.smoke }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -449,3 +456,63 @@ jobs:
     steps:
       - name: Publish the draft
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag
+
+  # The record of this deploy, on the release it was for: a short summary in the release body, the
+  # full report attached, and the same report in the run's summary. It runs whatever happened, so
+  # a failed deploy keeps its report on its draft. It copies only named, non-secret fields, and a
+  # test checks that a fake secret never reaches it. See scripts/deploy_report.py.
+  report:
+    name: Report
+    needs:
+      - scope
+      - provenance
+      - preview
+      - approve
+      - base
+      - traefik
+      - website
+      - seafile
+      - rollback-base
+      - rollback-traefik
+      - rollback-website
+      - rollback-seafile
+      - publish
+    if: ${{ always() && github.ref_type == 'tag' && needs.scope.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Write the report
+        run: |
+          printf '%s' "$NEEDS_JSON" > needs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --paginate --jq '{jobs: [.jobs[]]}' > jobs.json || echo '{}' > jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" > approvals.json || echo '[]' > approvals.json
+          asset=deploy-report.md
+          [ "$EVENT" = push ] || asset="deploy-report-run-$GITHUB_RUN_ID.md"
+          python3 scripts/deploy_report.py --needs needs.json --jobs jobs.json --approvals approvals.json \
+            --tag "$TAG" --run-url "$RUN_URL" --event "$EVENT" --asset "$asset" \
+            --report "$asset" --summary deploy-summary.md
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+          cat "$asset" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - name: Attach it to the release
+        run: gh release upload "$TAG" "$ASSET" --clobber
+      # A manual run only adds its own file: it must not rewrite what the release's own deploy said.
+      - name: Add the summary to the release notes
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, os
+          body = subprocess.run(["gh", "release", "view", os.environ["TAG"], "--json", "body", "--jq", ".body"],
+                                check=True, capture_output=True, text=True).stdout
+          summary = open("deploy-summary.md", encoding="utf-8").read()
+          body = re.sub(r"<!-- deploy-report -->.*?<!-- /deploy-report -->\n?", "", body, flags=re.S).rstrip()
+          open("release-notes.md", "w", encoding="utf-8").write(body + "\n\n" + summary)
+          PY
+          gh release edit "$TAG" --notes-file release-notes.md

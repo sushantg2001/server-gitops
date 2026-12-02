@@ -29,6 +29,9 @@ outputs:
   changed:
     description: The number of tasks that changed something
     value: ${{ steps.apply.outputs.changed }}
+  smoke:
+    description: passed or failed, empty when the playbook failed before the smoke checks
+    value: ${{ steps.smoke.outputs.smoke }}
 
 runs:
   using: composite
@@ -74,8 +77,12 @@ runs:
         SECRETS_MAP: ${{ inputs.secrets-map }}
 
     - name: Smoke checks
+      id: smoke
       shell: bash
       working-directory: ${{ inputs.directory }}
-      run: tests/smoke.sh "$SERVICE"
+      run: |
+        echo "smoke=failed" >> "$GITHUB_OUTPUT"
+        tests/smoke.sh "$SERVICE"
+        echo "smoke=passed" >> "$GITHUB_OUTPUT"
       env:
         SERVICE: ${{ inputs.service }}
