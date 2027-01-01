@@ -12,7 +12,15 @@ set -euo pipefail
 # Every remote command runs as root through `sudo -n`, fed to bash on stdin, so
 # the script works the same as root and as an admin user with passwordless sudo,
 # and never prompts. Paths are fixed under /root, where the services live.
-rsh() { ssh -p "${VM_PORT}" "${VM_USER}@${VM_HOST}" 'sudo -n bash -s' <<<"$1"; }
+#
+# They share one connection: the firewall refuses an address that opens six in
+# 30 seconds.
+control="$(mktemp -d)"
+trap 'ssh -o ControlPath="$control/s" -O exit "${VM_USER}@${VM_HOST}" 2>/dev/null; rm -rf "$control"' EXIT
+rsh() {
+  ssh -o ControlMaster=auto -o ControlPersist=60 -o ControlPath="$control/s" \
+    -p "${VM_PORT}" "${VM_USER}@${VM_HOST}" 'sudo -n bash -s' <<<"$1"
+}
 
 BLUE='\033[0;34m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 log()  { echo -e "${BLUE}[→]${NC} $1"; }
