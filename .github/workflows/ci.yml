@@ -39,6 +39,8 @@ jobs:
         run: actionlint
       - name: Shell lint
         run: shellcheck tests/*.sh scripts/*.sh
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Compose files render and validate
         run: tests/render-compose.sh
       - name: No secrets in the repo

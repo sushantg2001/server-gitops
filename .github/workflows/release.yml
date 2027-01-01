@@ -1,14 +1,31 @@
-# Release PR and draft on main; the release itself runs from a tag you sign.
+# Release PR and draft on main; the deploy runs from a tag you sign.
 #
-# release-please keeps one "chore(main): release x.y.z" pull request up to date. When you merge it,
-# the next run on main creates a DRAFT release with the notes. It creates NO tag: a tag it created
-# would not be signed by you, and a tag made with GITHUB_TOKEN starts no workflow. Once the draft
-# exists (about a minute after the merge) you create the tag:
+# release-please keeps one "chore(main): release x.y.z" pull request up to date, and it lists
+# every change merged since the last release. When you merge it, the next run on main creates a
+# DRAFT release with the notes. It creates NO tag: a tag it created would not be signed by you.
+# Once the draft exists (about a minute after the merge) you sign the tag:
 #
 #   git tag -s x.y.z -m x.y.z && git push origin x.y.z     (one YubiKey tap)
 #
-# That push starts this workflow: `check` verifies the tag, then `release` waits for your approval
-# (environment "release"), builds, attests, attaches the files and publishes the draft.
+# That push starts the deploy:
+#
+#   check       the tag is signed, annotated, on main, has a release, and CI passed on its commit
+#   scope       which services changed since the last published release
+#   provenance  every pinned image still exists and was built by its release workflow
+#   preview     a read-only dry run against the box, as the check user, shown before you approve
+#   approve     the one approval, in the release environment: you are its reviewer
+#   base, traefik, website, seafile
+#               each in scope, in the box's order, each followed by its own smoke checks
+#   rollback-*  a service that failed goes back to the last published release, on its own. The
+#               services that passed keep the new one, and the ones after it never ran
+#   publish     only when everything passed: the draft becomes the release, and the new baseline
+#
+# By hand, from a release tag: Actions > Release > Run workflow, or
+#
+#   gh workflow run release.yml --ref x.y.z -f target=seafile
+#
+# It runs one service (or all of them) from that release. It goes through the same preview and
+# approval, and never publishes a release, so it never moves the baseline.
 #
 #   feat -> minor, fix -> patch, feat! / BREAKING CHANGE -> major, anything else -> no release.
 #
@@ -21,19 +38,41 @@ on:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
       - "[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to deploy from this release tag
+        type: choice
+        options: [all, base, traefik, website, seafile]
+        default: all
+      fail_smoke:
+        description: Make this service's smoke check fail on purpose, to test the rollback
+        type: choice
+        options: [none, base, traefik, website, seafile]
+        default: none
 
 permissions:
   contents: read
 
+# One deploy at a time, shared with the nightly drift check, and never cancelled halfway.
 concurrency:
-  group: release-${{ github.ref }}
+  group: ${{ github.ref_type == 'tag' && 'deploy' || format('release-{0}', github.ref) }}
   cancel-in-progress: false
+
+# How the jobs reach the box. None of it is secret: the box accepts only a short-lived key
+# that opkssh checks against the GitHub token of a job in the right environment.
+env:
+  VM_HOST: ${{ vars.VM_HOST }}
+  VM_PORT: ${{ vars.VM_PORT }}
+  VM_KNOWN_HOSTS: ${{ vars.VM_KNOWN_HOSTS }}
+  TAG: ${{ github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
   # Push to main: keep the release PR current; after the release PR is merged, create the draft release.
   release-please:
     name: Release PR and draft
-    if: ${{ github.ref_type == 'branch' }}
+    if: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -45,16 +84,20 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Push of a tag: it must be a signed, annotated tag on the default branch.
+  # A tag: it must be a signed, annotated tag on the default branch, with a release, and CI must
+  # have passed on its commit. A red main cannot be deployed.
   check:
     name: Check tag
     if: ${{ github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
+    # contents: write only so `gh release view` can see a DRAFT release, which the read
+    # permission hides. This job holds no secret and changes nothing.
+    permissions:
+      contents: write
+      actions: read
     env:
-      TAG: ${{ github.ref_name }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -70,40 +113,339 @@ jobs:
           commit="$(git rev-parse "$TAG^{commit}")"
           git merge-base --is-ancestor "$commit" "origin/$DEFAULT_BRANCH" \
             || { echo "::error::$TAG is not on $DEFAULT_BRANCH."; exit 1; }
-      # TODO: check that the repo's version files carry the tag's version, for example
-      #   [ "$(jq -r .version package.json)" = "$TAG" ] || { echo "::error::package.json differs from $TAG"; exit 1; }
-
-  release:
-    name: Release
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Waits for your approval. `just github repo --harden` creates the environment with you as reviewer.
-    environment: release
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    env:
-      TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      # release-please creates the draft when the release PR is merged. If you pushed the tag
+      # release-please creates the draft when the release PR is merged. If the tag was pushed
       # before that finished (about a minute), wait for it instead of failing.
-      - name: Wait for the draft release
+      - name: The release exists
         run: |
           for i in $(seq 1 18); do
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && exit 0
-            echo "No draft release for $TAG yet; waiting for release-please ($i/18)"; sleep 10
+            gh release view "$TAG" >/dev/null 2>&1 && exit 0
+            echo "No release for $TAG yet; waiting for release-please ($i/18)"; sleep 10
           done
-          echo "::error::No draft release for $TAG. Merge the release PR and let the 'Release PR and draft' run on main finish, then re-run this workflow."; exit 1
-      # TODO: set up the toolchain and build the release files.
-      # TODO: attest the built files, for example:
-      #   - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
-      #     with:
-      #       subject-path: dist/app.zip
-      - name: Attach files and publish the draft
+          echo "::error::No release for $TAG. Merge the release PR and let the 'Release PR and draft' run on main finish, then run this again."; exit 1
+      - name: CI passed on the tagged commit
         run: |
-          # TODO: list the built files, for example: gh release upload "$TAG" dist/app.zip --clobber
-          gh release edit "$TAG" --draft=false --verify-tag
+          commit="$(git rev-parse "$TAG^{commit}")"
+          for i in $(seq 1 40); do
+            row="$(gh run list --workflow ci.yml --commit "$commit" --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')"
+            case "$row" in
+              "completed success") exit 0 ;;
+              "completed "*) echo "::error::CI on $commit finished as ${row#completed }. A red commit cannot be deployed."; exit 1 ;;
+            esac
+            echo "CI on $commit is not finished yet (${row:-no run yet}) ($i/40)"; sleep 15
+          done
+          echo "::error::CI on $commit did not finish in time."; exit 1
+
+  # What the release changes, from the paths that moved since the last published release.
+  scope:
+    name: Scope
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      baseline: ${{ steps.scope.outputs.baseline }}
+      any: ${{ steps.scope.outputs.any }}
+      services: ${{ steps.scope.outputs.services }}
+      reasons: ${{ steps.scope.outputs.reasons }}
+      base: ${{ steps.scope.outputs.base }}
+      traefik: ${{ steps.scope.outputs.traefik }}
+      website: ${{ steps.scope.outputs.website }}
+      seafile: ${{ steps.scope.outputs.seafile }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Work out the scope
+        id: scope
+        run: python3 scripts/deploy_scope.py --tag "$TAG" --target "$TARGET"
+        env:
+          # Empty on a push, the chosen service or all on a manual run.
+          TARGET: ${{ github.event.inputs.target }}
+
+  provenance:
+    name: Provenance
+    needs: scope
+    if: ${{ needs.scope.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Pinned images still exist and were built by their release workflow
+        run: scripts/verify-images.sh
+
+  # A read-only dry run, as the check user, before anything asks for my approval.
+  preview:
+    name: Preview
+    needs: [scope, provenance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: check
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install Ansible and its collections
+        run: |
+          pip install ansible-core
+          ansible-galaxy collection install -r requirements.yml
+      - uses: ./.github/actions/box-login
+        with:
+          user: check
+      - name: What would change in the managed files
+        run: scripts/check-box.sh --tags "$SERVICES"
+        env:
+          SERVICES: ${{ needs.scope.outputs.services }}
+      - name: What the containers run against what the release pins
+        run: scripts/box-state.sh
+
+  # The one approval. GitHub makes every job in an environment with a reviewer wait for its
+  # own approval, so the service jobs run in an environment with none, and this job holds it.
+  approve:
+    name: Approve
+    needs: [scope, preview]
+    runs-on: ubuntu-latest
+    timeout-minutes: 1440
+    environment: release
+    steps:
+      - name: Approved
+        run: echo "Deploying $SERVICES from $TAG over $BASELINE." >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SERVICES: ${{ needs.scope.outputs.services }}
+          BASELINE: ${{ needs.scope.outputs.baseline || 'no published release' }}
+
+  # The services, in the box's order. A service runs only when it is in scope, the gate has been
+  # passed and nothing before it failed. Each applies its playbook with only its own secrets, then
+  # runs its own smoke checks, so a failure is that service's.
+  base:
+    name: Apply base
+    needs: [scope, approve]
+    if: ${{ !cancelled() && needs.approve.result == 'success' && needs.scope.outputs.base == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
+    outputs:
+      changed: ${{ steps.apply.outputs.changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        id: apply
+        with:
+          service: base
+
+  traefik:
+    name: Apply traefik
+    needs: [scope, approve, base]
+    if: ${{ !cancelled() && needs.approve.result == 'success' && needs.scope.outputs.traefik == 'true' && needs.base.result != 'failure' && needs.base.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
+      TRAEFIK_DASHBOARD_PASSWORD_HASH: ${{ secrets.TRAEFIK_DASHBOARD_PASSWORD_HASH }}
+    outputs:
+      changed: ${{ steps.apply.outputs.changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        id: apply
+        with:
+          service: traefik
+          secrets-map: '{"traefik_dashboard_password_hash": "TRAEFIK_DASHBOARD_PASSWORD_HASH"}'
+
+  website:
+    name: Apply website
+    needs: [scope, approve, base, traefik]
+    if: ${{ !cancelled() && needs.approve.result == 'success' && needs.scope.outputs.website == 'true' && needs.base.result != 'failure' && needs.base.result != 'cancelled' && needs.traefik.result != 'failure' && needs.traefik.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
+    outputs:
+      changed: ${{ steps.apply.outputs.changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        id: apply
+        with:
+          service: website
+
+  seafile:
+    name: Apply seafile
+    needs: [scope, approve, base, traefik, website]
+    if: ${{ !cancelled() && needs.approve.result == 'success' && needs.scope.outputs.seafile == 'true' && needs.base.result != 'failure' && needs.base.result != 'cancelled' && needs.traefik.result != 'failure' && needs.traefik.result != 'cancelled' && needs.website.result != 'failure' && needs.website.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
+      SEAFILE_DB_ROOT_PASSWORD: ${{ secrets.SEAFILE_DB_ROOT_PASSWORD }}
+      SEAFILE_ADMIN_EMAIL: ${{ secrets.SEAFILE_ADMIN_EMAIL }}
+      SEAFILE_ADMIN_PASSWORD: ${{ secrets.SEAFILE_ADMIN_PASSWORD }}
+    outputs:
+      changed: ${{ steps.apply.outputs.changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        id: apply
+        with:
+          service: seafile
+          secrets-map: '{"seafile_db_root_password": "SEAFILE_DB_ROOT_PASSWORD", "seafile_admin_email": "SEAFILE_ADMIN_EMAIL", "seafile_admin_password": "SEAFILE_ADMIN_PASSWORD"}'
+
+  # A service that failed, in its apply or its smoke checks, goes back to the last published
+  # release without waiting for me. The playbooks, versions and smoke checks come from that
+  # release. Data is never rolled back: this re-applies configuration and images only. With no
+  # published release there is nothing to go back to, so a failure only reports.
+  rollback-base:
+    name: Roll back base
+    needs: [scope, base]
+    if: ${{ always() && needs.base.result == 'failure' && needs.scope.outputs.baseline != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.scope.outputs.baseline }}
+          path: baseline
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        with:
+          service: base
+          directory: baseline
+
+  rollback-traefik:
+    name: Roll back traefik
+    needs: [scope, traefik]
+    if: ${{ always() && needs.traefik.result == 'failure' && needs.scope.outputs.baseline != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TRAEFIK_DASHBOARD_PASSWORD_HASH: ${{ secrets.TRAEFIK_DASHBOARD_PASSWORD_HASH }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.scope.outputs.baseline }}
+          path: baseline
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        with:
+          service: traefik
+          directory: baseline
+          secrets-map: '{"traefik_dashboard_password_hash": "TRAEFIK_DASHBOARD_PASSWORD_HASH"}'
+
+  rollback-website:
+    name: Roll back website
+    needs: [scope, website]
+    if: ${{ always() && needs.website.result == 'failure' && needs.scope.outputs.baseline != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.scope.outputs.baseline }}
+          path: baseline
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        with:
+          service: website
+          directory: baseline
+
+  rollback-seafile:
+    name: Roll back seafile
+    needs: [scope, seafile]
+    if: ${{ always() && needs.seafile.result == 'failure' && needs.scope.outputs.baseline != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: deploy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SEAFILE_DB_ROOT_PASSWORD: ${{ secrets.SEAFILE_DB_ROOT_PASSWORD }}
+      SEAFILE_ADMIN_EMAIL: ${{ secrets.SEAFILE_ADMIN_EMAIL }}
+      SEAFILE_ADMIN_PASSWORD: ${{ secrets.SEAFILE_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.scope.outputs.baseline }}
+          path: baseline
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apply-service
+        with:
+          service: seafile
+          directory: baseline
+          secrets-map: '{"seafile_db_root_password": "SEAFILE_DB_ROOT_PASSWORD", "seafile_admin_email": "SEAFILE_ADMIN_EMAIL", "seafile_admin_password": "SEAFILE_ADMIN_PASSWORD"}'
+
+  # Only when every service that ran passed. The draft becomes the release, and with that the new
+  # baseline. A manual run never publishes: it must not move the baseline.
+  publish:
+    name: Publish the release
+    needs: [scope, approve, base, traefik, website, seafile]
+    if: >-
+      ${{ always()
+      && github.event_name == 'push'
+      && github.ref_type == 'tag'
+      && needs.scope.result == 'success'
+      && (needs.scope.outputs.any != 'true' || needs.approve.result == 'success')
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag

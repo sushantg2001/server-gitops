@@ -13,7 +13,17 @@ The configuration of my VPS as Ansible playbooks. Each service is a role, run as
 
 ## How a change goes live
 
-Every change is a pull request, checked by CI and squash-merged by the maintainer. Merged changes collect in a release pull request that lists them. For now the maintainer applies a merged change to the box from a laptop. Deploys from a signed release tag replace that as the setup is built.
+Every change is a pull request, checked by CI and squash-merged by the maintainer. A merge changes nothing on the box. Merged changes collect in a release pull request that lists what the next deploy will change, and merging it creates a draft release.
+
+The maintainer's signed tag on that release starts the deploy:
+
+1. The tag, its release and CI on its commit are checked, and the services that changed since the last published release are worked out.
+2. A read-only preview against the box is shown, and the maintainer approves once.
+3. Each changed service is applied in order, and its smoke checks run.
+4. A service that fails goes back to the last published release, and the others keep the new one.
+5. When everything passes, the draft is published as the release.
+
+The deploy workflow is in place and is switched on once the box and the GitHub settings are ready. Until then the maintainer applies changes from a laptop.
 
 `just --list` shows every recipe. `just ci` runs the same checks as CI.
 

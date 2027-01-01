@@ -9,3 +9,4 @@
   community.docker.docker_compose_v2:
     project_src: "{{ traefik_dir }}"
     state: restarted
+  when: not (gitops_readonly | bool)

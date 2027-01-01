@@ -14,7 +14,7 @@ This repo is the configuration of one VPS. Every change comes through a pull req
    - `Integration`: the real Traefik and website roles are applied to the CI runner with fake values, the services answer through Traefik, and a second run changes nothing.
 
    `pr-title.yml` adds `Title and branch`. Run `just ci` locally for the first part of `Check`, and `tests/render-compose.sh` and `tests/scan-secrets.sh` for the rest.
-6. The maintainer squash-merges it. For now the maintainer then applies it to the box from a laptop.
+6. The maintainer squash-merges it. The change goes out with the next release: the maintainer merges the release pull request, signs the tag and approves the deploy.
 
 An urgent fix is an ordinary `fix/<slug>` pull request. There is no separate hotfix path.
 
@@ -31,7 +31,7 @@ Right now collaboration means opening pull requests: fork the repo, or push a `<
 
 ## Releases
 
-Nobody but the maintainer releases. release-please keeps a `chore(main): release x.y.z` pull request up to date, and a draft release appears when the maintainer merges it, but it creates no tag. The maintainer signs the tag (`git tag -s x.y.z`) and pushes it. The release workflow then checks the tag, waits for the maintainer's approval and publishes.
+Nobody but the maintainer releases. release-please keeps a `chore(main): release x.y.z` pull request up to date, and a draft release appears when the maintainer merges it, but it creates no tag. The maintainer signs the tag (`git tag -s x.y.z`) and pushes it, which starts the deploy. A release is published only when its deploy succeeds, so the last published release is what the box is meant to be running.
 
 ## Reporting
 

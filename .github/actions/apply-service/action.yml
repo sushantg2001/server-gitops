@@ -1,0 +1,81 @@
+# Apply one service's playbook to the box, then run its smoke checks.
+#
+# Used for the deploy and for the rollback of a service that failed. For the
+# rollback, `directory` is a checkout of the last published release, so the
+# playbooks, the versions and the smoke checks are that release's, and this
+# action file (the current one) only drives them.
+#
+# The job gives the secrets this service needs as env (never `${{ }}` in a run
+# step) and names them in `secrets-map`: {"role_variable": "ENV_NAME"}. The job
+# needs `id-token: write`.
+name: Apply a service
+description: Apply one service playbook to the VPS and check that the service answers
+
+inputs:
+  service:
+    description: base, traefik, website or seafile
+    required: true
+  directory:
+    description: The checkout whose playbooks and checks to run
+    default: .
+  secrets-map:
+    description: JSON mapping role variables to the env names that hold their values
+    default: "{}"
+  user:
+    description: The user to log in as
+    default: deploy
+
+outputs:
+  changed:
+    description: The number of tasks that changed something
+    value: ${{ steps.apply.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Ansible and its collections
+      shell: bash
+      run: |
+        pip install --quiet ansible-core
+        ansible-galaxy collection install --quiet -r "$DIRECTORY/requirements.yml"
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+
+    - uses: ./.github/actions/box-login
+      with:
+        user: ${{ inputs.user }}
+
+    - name: Apply the playbook
+      id: apply
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        # The secrets go into a file only this user can read, never onto a command line.
+        secrets="$RUNNER_TEMP/secrets-$SERVICE.json"
+        python3 - "$secrets" <<'PY'
+        import json, os, sys
+        mapping = json.loads(os.environ["SECRETS_MAP"])
+        values = {variable: os.environ[name] for variable, name in mapping.items()}
+        fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as out:
+            json.dump(values, out)
+        PY
+        trap 'rm -f "$secrets"' EXIT
+
+        set +e
+        ansible-playbook "playbooks/$SERVICE.yml" -e "@$secrets" 2>&1 | tee "$RUNNER_TEMP/apply-$SERVICE.log"
+        status="${PIPESTATUS[0]}"
+        set -e
+        changed="$(grep -E '^[^ ]+ +: ok=' "$RUNNER_TEMP/apply-$SERVICE.log" | grep -oE 'changed=[0-9]+' | cut -d= -f2 | awk '{ n += $1 } END { print n + 0 }')"
+        echo "changed=$changed" >> "$GITHUB_OUTPUT"
+        exit "$status"
+      env:
+        SERVICE: ${{ inputs.service }}
+        SECRETS_MAP: ${{ inputs.secrets-map }}
+
+    - name: Smoke checks
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: tests/smoke.sh "$SERVICE"
+      env:
+        SERVICE: ${{ inputs.service }}
