@@ -8,6 +8,7 @@
 #
 #   GH_TOKEN=... scripts/verify-images.sh [versions.yml]
 #
+# IMAGE_DIGEST, when set, checks that digest instead of the one in versions.yml.
 # COMMIT, when set, also requires that the image was built from that commit.
 
 set -euo pipefail
@@ -19,7 +20,7 @@ platform="${PLATFORM:-linux/amd64}"
 value() { sed -n "s/^$1: *//p" "$versions" | head -n 1; }
 
 image="$(value website_image)"
-digest="$(value website_image_digest)"
+digest="${IMAGE_DIGEST:-$(value website_image_digest)}"
 
 [[ "$image" =~ ^ghcr\.io/[a-z0-9._/-]+$ ]] || { echo "::error::website_image is not a ghcr.io image: $image"; exit 1; }
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::website_image_digest is not a sha256 digest: $digest"; exit 1; }

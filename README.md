@@ -27,6 +27,8 @@ Every release says how its deploy went: a short summary in the release notes, an
 
 The deploy workflow is in place and is switched on once the box and the GitHub settings are ready. Until then the maintainer applies changes from a laptop.
 
+A website release opens a pull request here by itself, titled `feat(website): deploy <version>`, that moves the website's image digest in `group_vars/all/versions.yml`. The image's attestation is verified first. The maintainer reviews and merges it like any other, and it goes live with the next release.
+
 `just --list` shows every recipe. `just ci` runs the same checks as CI.
 
 ## More
