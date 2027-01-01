@@ -1,0 +1,13 @@
+#!/bin/bash
+# Managed by Ansible — roles/base/files/gitops-state. Edits are overwritten.
+#
+# What the CI check user may see, run as root through one sudoers rule with no
+# arguments: each container's image, state and health, and the firewall status.
+# It never prints environment variables, mounts, labels or configuration.
+set -euo pipefail
+
+docker ps --all --format '{{.Names}}' \
+  | xargs -r docker inspect --format \
+      'container {{.Name}} image={{.Config.Image}} state={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
+
+printf 'ufw %s\n' "$(ufw status | head -n 1 | sed 's/^Status: //')"

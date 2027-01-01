@@ -1,0 +1,3 @@
+{% for login in ci_logins %}
+{{ login.principal }} {{ login.identity }} {{ opkssh_github_issuer }}
+{% endfor %}
