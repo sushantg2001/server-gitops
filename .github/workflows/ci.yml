@@ -83,6 +83,11 @@ jobs:
       # tarball is not in the repo, so the image is pulled and the load is skipped.
       - name: Pull the Traefik image
         run: docker pull traefik:v2.11
+      # Now and then something on the runner already listens on a port Traefik needs.
+      - name: Free ports 80 and 443
+        run: |
+          sudo ss -tlnp '( sport = :80 or sport = :443 )'
+          sudo fuser -k 80/tcp 443/tcp || true
       - name: Prepare the runner like the base play leaves a box
         run: ansible-playbook -i tests/inventory.yml tests/prepare.yml -e @tests/overrides.yml
       - name: Apply Traefik, then the website
