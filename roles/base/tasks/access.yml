@@ -4,8 +4,8 @@
 # that log in with short-lived keys checked by opkssh. See the Access block in
 # group_vars/all/vars.yml for what each one is for.
 #
-# The sshd hardening at the end is opt-in (manage_ssh_hardening) because it is
-# the one part here that can lock everyone out. Everything before it only adds.
+# The sshd hardening at the end is the one part that can lock everyone out, so
+# manage_ssh_hardening can leave it off for the first run on a new box.
 
 # Skipped under --check, so a dry run needs SSH but no admin settings.
 - name: Require the admin login settings
@@ -117,11 +117,31 @@
   ansible.builtin.command: getfacl --omit-header --absolute-names "{{ base_dir }}"
   register: base_acl
   changed_when: false
+  failed_when: base_acl.rc != 0 and not ansible_check_mode
   check_mode: false
 
 - name: Let the CI check user traverse the base directory
   ansible.builtin.command: setfacl -m "u:{{ ci_check_user }}:--x" "{{ base_dir }}"
-  when: ('user:' ~ ci_check_user ~ ':--x') not in base_acl.stdout
+  when: ('user:' ~ ci_check_user ~ ':--x') not in (base_acl.stdout | default(''))
+  changed_when: true
+
+# Getting through base_dir also opens anything world-readable further down, and
+# that includes the access log and Seafile's own logs. Close those directories
+# to this user. Everyone else's access stays as it was.
+- name: Read the ACLs on the data and log directories
+  ansible.builtin.command: getfacl --omit-header --absolute-names "{{ item }}"
+  register: base_private_acls
+  loop: "{{ ci_check_closed_dirs }}"
+  changed_when: false
+  failed_when: base_private_acls.rc != 0 and not ansible_check_mode
+  check_mode: false
+
+- name: Keep the CI check user out of the data and log directories
+  ansible.builtin.command: setfacl -m "u:{{ ci_check_user }}:---" "{{ item.item }}"
+  loop: "{{ base_private_acls.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: ('user:' ~ ci_check_user ~ ':---') not in (item.stdout | default(''))
   changed_when: true
 
 # ── opkssh ────────────────────────────────────────────────────────────────────
@@ -136,11 +156,13 @@
 - name: Create the group opkssh runs as
   ansible.builtin.group:
     name: opksshuser
+    gid: "{{ opkssh_uid }}"
     system: true
 
 - name: Create the user opkssh runs as
   ansible.builtin.user:
     name: opksshuser
+    uid: "{{ opkssh_uid }}"
     group: opksshuser
     system: true
     create_home: false
@@ -186,11 +208,14 @@
     group: opksshuser
     mode: "0640"
 
-- name: Create opkssh's empty config file and log
-  ansible.builtin.copy:
-    content: ""
-    dest: "{{ item.path }}"
-    force: false
+# `touch` with the times preserved creates them empty once, and after that only
+# keeps the owner and mode right.
+- name: Create opkssh's config file and log
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: touch
+    access_time: preserve
+    modification_time: preserve
     owner: root
     group: opksshuser
     mode: "{{ item.mode }}"
@@ -198,7 +223,7 @@
     - { path: /etc/opk/config.yml, mode: "0640" }
     - { path: /var/log/opkssh.log, mode: "0660" }
 
-# ── sshd (opt-in) ─────────────────────────────────────────────────────────────
+# ── sshd ──────────────────────────────────────────────────────────────────────
 - name: Harden sshd
   when: manage_ssh_hardening | bool
   block:
