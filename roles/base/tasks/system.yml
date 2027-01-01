@@ -1,7 +1,7 @@
 # roles/base/tasks/system.yml
 #
 # Everything the box needs before any service role runs: packages, Docker
-# Engine, the directory skeleton, and (opt-in) the firewall. Imported by
+# Engine, the directory skeleton, and the firewall. Imported by
 # main.yml, which skips it in a read-only run.
 
 - name: Install prerequisites for the Docker apt repo
@@ -74,9 +74,11 @@
     - "{{ website_dir }}"
     - "{{ seafile_dir }}"
     - "{{ seafile_dir }}/images"
+    - "{{ seafile_dir }}/data"
+    - "{{ seafile_dir }}/mysql"
 
-# ── Firewall (opt-in) ─────────────────────────────────────────────────────────
-# Guarded by manage_firewall, default false. See group_vars/all/vars.yml for
+# ── Firewall ──────────────────────────────────────────────────────────────────
+# Guarded by manage_firewall. See group_vars/all/vars.yml for
 # why. SSH is allowed before the default-deny policy is set, so the ordering
 # below matters — do not reorder these tasks.
 - name: Configure the firewall
