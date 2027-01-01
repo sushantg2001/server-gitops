@@ -47,7 +47,7 @@ all *ARGS:
 check *ARGS:
     {{PLAY}} site.yml --check --diff {{ARGS}}
 
-# Packages, Docker Engine, directories, firewall (opt-in)
+# Packages, Docker Engine, directories, users, SSH and the firewall
 [group('apply')]
 base *ARGS:
     {{PLAY}} playbooks/base.yml {{ARGS}}
