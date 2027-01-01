@@ -129,11 +129,15 @@ seafile-snapshot:
     set -euo pipefail
     dir="roles/seafile/files/snapshots/$(date +%Y-%m-%d_%H%M%S)"
     mkdir -p "$dir"
+    # One shared connection: the firewall refuses an address that opens six in 30 seconds.
+    control="$(mktemp -d)"
+    trap 'ssh -o ControlPath="$control/s" -O exit "$VM_USER@$VM_HOST" 2>/dev/null; rm -rf "$control"' EXIT
+    box() { ssh -o ControlMaster=auto -o ControlPersist=60 -o ControlPath="$control/s" -p "$VM_PORT" "$VM_USER@$VM_HOST" "$@"; }
     for f in seahub_settings.py ccnet.conf seafile.conf seafdav.conf \
              seafevents.conf gunicorn.conf.py; do
-        ssh -p "$VM_PORT" "$VM_USER@$VM_HOST" "sudo -n cat /root/seafile/data/seafile/conf/$f" > "$dir/$f"
+        box "sudo -n cat /root/seafile/data/seafile/conf/$f" > "$dir/$f"
     done
-    ssh -p "$VM_PORT" "$VM_USER@$VM_HOST" "sudo -n cat /root/seafile/data/nginx/conf/seafile.nginx.conf" > "$dir/nginx.conf"
+    box "sudo -n cat /root/seafile/data/nginx/conf/seafile.nginx.conf" > "$dir/nginx.conf"
     echo "✓ Snapshot saved to $dir — commit it"
 
 # One place that knows how to reach the box. Commands that read the services'
