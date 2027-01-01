@@ -1,16 +1,28 @@
 # group_vars/all/versions.yml
 #
-# The image the website runs, pinned by digest. A tag can be moved after the
-# website's release scanned the image, and a digest cannot. This file is what a
-# deploy applies: the website's release opens a pull request that changes the
-# digest, CI checks that the image exists and was built by the website's
-# release workflow, and the next release deploys it.
+# Every image the box runs, pinned by digest. A tag can be moved to another
+# image, and a digest cannot. This file decides what a deploy runs: change a
+# digest in a pull request, and the next release puts it on the box.
 #
-# The images that still load from tarballs (Traefik, Seafile, MariaDB and
-# memcached) are pinned by tag in their compose files until each service moves
-# off them.
+# All of them live in GHCR. copy-images.yml put the copies there. The website's
+# comes from its own repo, whose release opens the pull request that changes it.
 #
-# Keep the two keys on their own lines: the bump workflow rewrites the digest.
+# Keep each key on its own line: the scripts and the bump workflow read them
+# that way.
+
+# v2.11
+traefik_image: ghcr.io/sushantg2001/traefik
+traefik_image_digest: sha256:2a2460731a47e9406dfdee0c52734b9b86509fe7e82e96ce06e91a49b83b1c71
 
 website_image: ghcr.io/sushantg2001/website
 website_image_digest: sha256:5e9530787279ef9194835f760167ae77f1649902927157cc3b383287afd3e354
+
+# Seafile Pro 10.0.18. An upgrade can migrate its database, so back up first.
+seafile_image: ghcr.io/sushantg2001/seafile-pro-mc
+seafile_image_digest: sha256:5955564a2452a99438bf704177e9c9975d519f80fa80b89bb09c97295ee653e4
+# 10.11
+mariadb_image: ghcr.io/sushantg2001/mariadb
+mariadb_image_digest: sha256:8d9046cdb0b0961b3d2119bcb4bea62a185f11944be5968bc42b81d47801902e
+# 1.6.18
+memcached_image: ghcr.io/sushantg2001/memcached
+memcached_image_digest: sha256:4ab520657d9919221f752771bb013d632c9b39cea9dfae9162244b2e39885bcd

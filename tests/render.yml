@@ -21,15 +21,15 @@
         dest: "{{ out }}/website/docker-compose.yml"
         mode: "0644"
 
-    - name: Traefik compose file, copied as the role copies it
-      ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../roles/traefik/files/docker-compose.yml"
+    - name: Traefik compose file, from its template
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/traefik/templates/docker-compose.yml.j2"
         dest: "{{ out }}/traefik/docker-compose.yml"
         mode: "0644"
 
-    - name: Seafile compose file, copied as the role copies it
-      ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../roles/seafile/files/docker-compose.yml"
+    - name: Seafile compose file, from its template
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/seafile/templates/docker-compose.yml.j2"
         dest: "{{ out }}/seafile/docker-compose.yml"
         mode: "0644"
 

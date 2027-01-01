@@ -5,3 +5,7 @@
 # curl --resolve, so nothing here fakes DNS or the routing rules.
 
 base_dir: /opt/gitops-test
+
+# The same image, by the same digest, from Docker Hub. The copy in GHCR is
+# private, and a pull request from a fork has no token that can read it.
+traefik_image: docker.io/library/traefik

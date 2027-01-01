@@ -1,0 +1,53 @@
+# roles/pull_images/tasks/main.yml
+#
+# Pulls the images in pull_images_refs that the box does not have yet. Each one
+# is named by digest, so an image that is there is the right one, and a second
+# run does nothing.
+#
+# The packages are private. CI passes its job's own token as ghcr_token, which
+# stops working when the job ends. The login is kept in a directory of its own
+# and removed afterwards, so the box stores no token.
+
+- name: Check which images are already on the box
+  ansible.builtin.command: docker image inspect --format ok "{{ item }}"
+  register: pull_images_present
+  loop: "{{ pull_images_refs }}"
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Pull the missing images
+  when:
+    - not ansible_check_mode
+    - pull_images_present.results | selectattr('rc', 'ne', 0) | list | length > 0
+  block:
+    - name: Make a directory for the login
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ghcr-
+      register: pull_images_login
+      changed_when: false
+
+    - name: Log in to GHCR
+      community.docker.docker_login:
+        registry_url: ghcr.io
+        username: "{{ ghcr_username | default('token') }}"
+        password: "{{ ghcr_token }}"
+        config_path: "{{ pull_images_login.path }}/config.json"
+      when: ghcr_token | default('') | length > 0
+      no_log: true
+      changed_when: false
+
+    - name: Pull
+      ansible.builtin.command: docker --config "{{ pull_images_login.path }}" pull --quiet "{{ item.item }}"
+      loop: "{{ pull_images_present.results | selectattr('rc', 'ne', 0) | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+      changed_when: true
+  always:
+    - name: Remove the login
+      ansible.builtin.file:
+        path: "{{ pull_images_login.path }}"
+        state: absent
+      when: pull_images_login.path is defined
+      changed_when: false

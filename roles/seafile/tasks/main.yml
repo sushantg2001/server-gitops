@@ -23,9 +23,9 @@
     quiet: true
   when: not ansible_check_mode
 
-- name: Copy the Seafile compose file
-  ansible.builtin.copy:
-    src: docker-compose.yml
+- name: Write the Seafile compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
     dest: "{{ seafile_dir }}/docker-compose.yml"
     mode: "0644"
 
@@ -44,24 +44,14 @@
 - name: Run Seafile
   when: not (gitops_readonly | bool)
   block:
-    # pull_policy: never in the compose file — every image comes from a tarball
-    # in images/. Loading is skipped when the image is already present, so this
-    # is a no-op on every run after the first.
-    - name: Check which Seafile images are already loaded
-      community.docker.docker_image_info:
-        name: "{{ item.name }}"
-      register: seafile_images
-      loop: "{{ seafile_image_tarballs }}"
-      loop_control:
-        label: "{{ item.name }}"
-
-    - name: Load missing Seafile images from tarballs
-      community.docker.docker_image_load:
-        path: "{{ seafile_dir }}/images/{{ item.item.tarball }}"
-      when: item.images | length == 0
-      loop: "{{ seafile_images.results }}"
-      loop_control:
-        label: "{{ item.item.name }}"
+    - name: Pull the Seafile images
+      ansible.builtin.include_role:
+        name: pull_images
+      vars:
+        pull_images_refs:
+          - "{{ mariadb_image }}@{{ mariadb_image_digest }}"
+          - "{{ memcached_image }}@{{ memcached_image_digest }}"
+          - "{{ seafile_image }}@{{ seafile_image_digest }}"
 
     - name: Start Seafile
       community.docker.docker_compose_v2:

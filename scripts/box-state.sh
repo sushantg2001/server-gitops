@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # scripts/box-state.sh
 #
-# Compare what runs on the box with the release in this checkout: the website
-# runs the pinned image, and every service's containers are up. It asks the
+# Compare what runs on the box with the release in this checkout: every
+# container is up and runs its pinned image. It asks the
 # fixed helper the CI check user may run, which prints each container's image,
 # state and health and nothing else.
 #
@@ -21,8 +21,8 @@ versions="${1:-group_vars/all/versions.yml}"
 VM_PORT="${VM_PORT:-22}"
 
 value() { sed -n "s/^$1: *//p" "$versions" | head -n 1; }
-want_image="$(value website_image)@$(value website_image_digest)"
-containers=(traefik website seafile seafile-mysql seafile-memcached)
+# container:the name of its image in versions.yml
+containers=(traefik:traefik website:website seafile:seafile seafile-mysql:mariadb seafile-memcached:memcached)
 
 state="$(ssh -p "$VM_PORT" -o BatchMode=yes "$VM_USER@$VM_HOST" sudo -n /usr/local/sbin/gitops-state)"
 
@@ -30,7 +30,10 @@ changes=0
 lines=()
 note() { lines+=("- $1"); }
 
-for name in "${containers[@]}"; do
+for entry in "${containers[@]}"; do
+  name="${entry%%:*}"
+  key="${entry#*:}"
+  want_image="$(value "${key}_image")@$(value "${key}_image_digest")"
   line="$(grep -E "^container /$name " <<<"$state" || true)"
   if [ -z "$line" ]; then
     note "**change:** $name is not on the box"; changes=$((changes + 1)); continue
@@ -38,11 +41,9 @@ for name in "${containers[@]}"; do
   if ! grep -q 'state=running' <<<"$line"; then
     note "**change:** $name is not running ($line)"; changes=$((changes + 1)); continue
   fi
-  if [ "$name" = website ]; then
-    have_image="$(sed -n 's/.* image=\([^ ]*\) .*/\1/p' <<<"$line")"
-    if [ "$have_image" != "$want_image" ]; then
-      note "**change:** website runs $have_image, the release pins $want_image"; changes=$((changes + 1)); continue
-    fi
+  have_image="$(sed -n 's/.* image=\([^ ]*\) .*/\1/p' <<<"$line")"
+  if [ "$have_image" != "$want_image" ]; then
+    note "**change:** $name runs $have_image, the release pins $want_image"; changes=$((changes + 1)); continue
   fi
   note "$name is running as the release says"
 done

@@ -167,6 +167,11 @@ jobs:
     if: ${{ needs.scope.outputs.any == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GHCR_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Pinned images still exist and were built by their release workflow
@@ -232,6 +237,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     env:
       SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
     outputs:
@@ -257,6 +263,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     env:
       SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
       TRAEFIK_DASHBOARD_PASSWORD_HASH: ${{ secrets.TRAEFIK_DASHBOARD_PASSWORD_HASH }}
@@ -284,6 +291,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     env:
       SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
     outputs:
@@ -309,6 +317,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     env:
       SMOKE_FAIL: ${{ github.event.inputs.fail_smoke || 'none' }}
       SEAFILE_DB_ROOT_PASSWORD: ${{ secrets.SEAFILE_DB_ROOT_PASSWORD }}
@@ -342,6 +351,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -366,6 +376,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     env:
       TRAEFIK_DASHBOARD_PASSWORD_HASH: ${{ secrets.TRAEFIK_DASHBOARD_PASSWORD_HASH }}
     steps:
@@ -393,6 +404,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -417,6 +429,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     env:
       SEAFILE_DB_ROOT_PASSWORD: ${{ secrets.SEAFILE_DB_ROOT_PASSWORD }}
       SEAFILE_ADMIN_EMAIL: ${{ secrets.SEAFILE_ADMIN_EMAIL }}

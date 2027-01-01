@@ -80,6 +80,11 @@ class VersionsTests(unittest.TestCase):
     def test_an_unchanged_versions_file_changes_nothing(self):
         self.assertEqual(scope("group_vars/all/versions.yml", old=OLD_VERSIONS, new=OLD_VERSIONS), [])
 
+    def test_each_image_belongs_to_the_service_that_runs_it(self):
+        for image, service in {"traefik": "traefik", "seafile": "seafile", "mariadb": "seafile", "memcached": "seafile"}.items():
+            new = OLD_VERSIONS + f"{image}_image_digest: sha256:{'c' * 64}\n"
+            self.assertEqual(scope("group_vars/all/versions.yml", old=OLD_VERSIONS, new=new), [service], image)
+
     def test_an_unknown_key_changes_everything(self):
         new = NEW_VERSIONS + "something_else: 1\n"
         self.assertEqual(scope("group_vars/all/versions.yml", new=new), ["base", "traefik", "website", "seafile"])

@@ -20,12 +20,12 @@
     quiet: true
   when: not ansible_check_mode
 
-# Static config (compose, traefik.yml, dynamic.yml) interpolates nothing, so
+# Static config (traefik.yml, dynamic.yml) interpolates nothing, so
 # it is copied verbatim rather than templated — the files stay diffable
 # against Traefik's own documentation.
-- name: Copy Traefik compose file
-  ansible.builtin.copy:
-    src: docker-compose.yml
+- name: Write the Traefik compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
     dest: "{{ traefik_dir }}/docker-compose.yml"
     mode: "0644"
   notify: Restart Traefik
@@ -71,17 +71,11 @@
 - name: Run Traefik
   when: not (gitops_readonly | bool)
   block:
-    # pull_policy: never in the compose file — the image is loaded from a
-    # tarball rather than pulled, so make sure it is present before starting.
-    - name: Check whether the Traefik image is already loaded
-      community.docker.docker_image_info:
-        name: traefik:v2.11
-      register: traefik_image
-
-    - name: Load the Traefik image from its tarball
-      community.docker.docker_image_load:
-        path: "{{ traefik_dir }}/images/traefik-v2.11.tar"
-      when: traefik_image.images | length == 0
+    - name: Pull the Traefik image
+      ansible.builtin.include_role:
+        name: pull_images
+      vars:
+        pull_images_refs: ["{{ traefik_image }}@{{ traefik_image_digest }}"]
 
     - name: Start Traefik
       community.docker.docker_compose_v2:

@@ -7,7 +7,7 @@
 #
 # The job gives the secrets this service needs as env (never `${{ }}` in a run
 # step) and names them in `secrets-map`: {"role_variable": "ENV_NAME"}. The job
-# needs `id-token: write`.
+# needs `id-token: write` and `packages: read`.
 name: Apply a service
 description: Apply one service playbook to the VPS and check that the service answers
 
@@ -59,6 +59,8 @@ runs:
         import json, os, sys
         mapping = json.loads(os.environ["SECRETS_MAP"])
         values = {variable: os.environ[name] for variable, name in mapping.items()}
+        # The job's own token, to pull the private images. It stops working when the job ends.
+        values["ghcr_token"] = os.environ["GHCR_TOKEN"]
         fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as out:
             json.dump(values, out)
@@ -75,6 +77,7 @@ runs:
       env:
         SERVICE: ${{ inputs.service }}
         SECRETS_MAP: ${{ inputs.secrets-map }}
+        GHCR_TOKEN: ${{ github.token }}
 
     - name: Smoke checks
       id: smoke
