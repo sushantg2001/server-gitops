@@ -37,43 +37,40 @@ failures=0
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$*"; }
 
-# status URL [extra curl args]: the HTTP status, retried until the host answers.
+# status URL: the HTTP status, or 000 when nothing answered.
 status() {
-  local code i
-  for ((i = 1; i <= tries; i++)); do
-    code="$(curl "${curl_args[@]}" --write-out '%{http_code}' "$@" 2>/dev/null || true)"
-    [ -n "$code" ] && [ "$code" != 000 ] && break
-    sleep "$delay"
-  done
-  printf '%s' "${code:-000}"
+  curl "${curl_args[@]}" --write-out '%{http_code}' "$1" 2>/dev/null || true
 }
 
 headers() {  # URL: the response headers, lower-cased
-  local i out
-  for ((i = 1; i <= tries; i++)); do
-    out="$(curl "${curl_args[@]}" --dump-header - "$1" 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r' || true)"
-    [ -n "$out" ] && break
-    sleep "$delay"
-  done
-  printf '%s' "$out"
+  curl "${curl_args[@]}" --dump-header - "$1" 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r' || true
 }
 
-expect_status() {  # label expected-regex actual
-  if [[ "$3" =~ $2 ]]; then pass "$1 answers $3"; else fail "$1 answered $3, expected $2"; fi
+# expect_status LABEL REGEX URL: keep asking until the status is the expected
+# one. A container that was just recreated gives a 404 or a 502 for a moment,
+# and that must not count as a failure.
+expect_status() {
+  local code i
+  for ((i = 1; i <= tries; i++)); do
+    code="$(status "$3")"
+    if [[ "$code" =~ $2 ]]; then pass "$1 answers $code"; return; fi
+    [ "$i" -eq "$tries" ] || sleep "$delay"
+  done
+  fail "$1 answered $code, expected $2"
 }
 
 check_traefik() {
-  expect_status "the dashboard without credentials" '^401$' "$(status "https://traefik.$DOMAIN/")"
+  expect_status "the dashboard without credentials" '^401$' "https://traefik.$DOMAIN/"
 }
 
 check_website() {
   local h
-  expect_status "https://$DOMAIN" '^200$' "$(status "https://$DOMAIN/")"
+  expect_status "https://$DOMAIN" '^200$' "https://$DOMAIN/"
   h="$(headers "https://$DOMAIN/")"
   for header in 'strict-transport-security:' 'x-content-type-options: nosniff' 'x-frame-options: sameorigin' 'referrer-policy:'; do
     if grep -q "^$header" <<<"$h"; then pass "header $header"; else fail "header $header is missing"; fi
   done
-  expect_status "https://www.$DOMAIN" '^(301|308)$' "$(status "https://www.$DOMAIN/")"
+  expect_status "https://www.$DOMAIN" '^(301|308)$' "https://www.$DOMAIN/"
   if grep -qi "^location: https://$DOMAIN" <<<"$(headers "https://www.$DOMAIN/")"; then
     pass "www redirects to the apex"
   else
@@ -84,7 +81,7 @@ check_website() {
 # Seafile is not run on the runner: through Traefik it answers, or the route is
 # missing (404) or its container is down (502, 503).
 check_seafile() {
-  expect_status "https://storage.$DOMAIN" '^(200|301|302|401|403)$' "$(status "https://storage.$DOMAIN/")"
+  expect_status "https://storage.$DOMAIN" '^(200|301|302|401|403)$' "https://storage.$DOMAIN/"
 }
 
 services=("$@")
