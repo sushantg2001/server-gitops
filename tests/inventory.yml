@@ -1,0 +1,12 @@
+# tests/inventory.yml
+#
+# The throwaway target for CI: the runner itself. The real playbooks run
+# against it with tests/overrides.yml and tests/fake-secrets.yml, so only the
+# inventory and the values differ from production. group_vars is the repo's own,
+# through the symlink next to this file.
+
+all:
+  hosts:
+    runner:
+      ansible_connection: local
+      ansible_python_interpreter: /usr/bin/python3

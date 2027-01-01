@@ -1,0 +1,23 @@
+# .yamllint: the YAML rules CI enforces. Loose where Ansible and GitHub Actions
+# YAML is normally written that way.
+extends: default
+
+ignore: |
+  .local/
+  tests/group_vars/
+
+rules:
+  line-length: disable
+  document-start: disable
+  truthy:
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  indentation:
+    spaces: 2
+    indent-sequences: consistent
+  braces:
+    max-spaces-inside: 1
+  brackets:
+    max-spaces-inside: 0

@@ -1,0 +1,7 @@
+# tests/overrides.yml
+#
+# The few values that differ on the runner. Passed with -e, so they win over
+# group_vars. Hostnames stay the real ones: the smoke checks reach them with
+# curl --resolve, so nothing here fakes DNS or the routing rules.
+
+base_dir: /opt/gitops-test

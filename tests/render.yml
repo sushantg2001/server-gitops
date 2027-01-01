@@ -1,0 +1,40 @@
+# tests/render.yml
+#
+# Renders every compose file the roles would write, with the test values, into
+# the directory given as `out`. tests/render-compose.sh then asks Docker
+# Compose to validate each one.
+
+- name: Render the compose files
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create the output directories
+      ansible.builtin.file:
+        path: "{{ out }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [traefik, website, seafile]
+
+    - name: Website compose file, from its template
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/website/templates/docker-compose.yml.j2"
+        dest: "{{ out }}/website/docker-compose.yml"
+        mode: "0644"
+
+    - name: Traefik compose file, copied as the role copies it
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../roles/traefik/files/docker-compose.yml"
+        dest: "{{ out }}/traefik/docker-compose.yml"
+        mode: "0644"
+
+    - name: Seafile compose file, copied as the role copies it
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../roles/seafile/files/docker-compose.yml"
+        dest: "{{ out }}/seafile/docker-compose.yml"
+        mode: "0644"
+
+    - name: Seafile environment file, from its template
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/seafile/templates/env.j2"
+        dest: "{{ out }}/seafile/.env"
+        mode: "0600"
