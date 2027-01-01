@@ -7,15 +7,9 @@
 
 services:
   website:
-{% if website_image_digest | length > 0 %}
     # Pinned by digest: the exact image the website's release scanned. A tag
     # can be moved after the scan, a digest cannot.
     image: {{ website_image }}@{{ website_image_digest }}
-{% else %}
-    # No digest supplied, so `just website` was run without one.
-    image: {{ website_image }}:latest
-    pull_policy: always
-{% endif %}
     container_name: website
     restart: unless-stopped
     networks:

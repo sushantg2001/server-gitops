@@ -57,8 +57,7 @@ base *ARGS:
 traefik *ARGS:
     {{PLAY}} playbooks/traefik.yml {{ARGS}}
 
-# Pass the digest from the website's release. With no digest the compose
-# template falls back to :latest.
+# Pass a digest to run one other than the one in group_vars/all/versions.yml.
 #
 #   just website sha256:abc…
 

@@ -19,16 +19,6 @@ acme_email: sushantg2001@gmail.com
 traefik_hostname: "traefik.{{ domain }}"
 seafile_hostname: "storage.{{ domain }}"
 
-# ── Website image ─────────────────────────────────────────────────────────────
-# The digest pins the exact image the website's release built and scanned, so
-# the box runs that image and not whatever :latest happens to point at.
-#
-#   just website sha256:...
-#
-# Left empty, the compose file falls back to :latest.
-website_image: ghcr.io/sushantg2001/website
-website_image_digest: ""
-
 # ── Firewall ──────────────────────────────────────────────────────────────────
 # ON. On a new box, enabling ufw can lock you out, so leave it off for the first
 # run and turn it on with the provider's console open:
