@@ -13,17 +13,6 @@
     quiet: true
   when: not ansible_check_mode
 
-# The login runs only when ghcr_token is given. Without it the box uses
-# whatever is already in root's ~/.docker/config.json, which for a public image is
-# nothing at all.
-- name: Log in to GHCR
-  community.docker.docker_login:
-    registry_url: ghcr.io
-    username: "{{ ghcr_username }}"
-    password: "{{ ghcr_token }}"
-  when: ghcr_token is defined and ghcr_token | length > 0 and not (gitops_readonly | bool)
-  no_log: true
-
 - name: Write the website compose file
   ansible.builtin.template:
     src: docker-compose.yml.j2
@@ -42,6 +31,12 @@
 - name: Run the website
   when: not (gitops_readonly | bool)
   block:
+    - name: Pull the website image
+      ansible.builtin.include_role:
+        name: pull_images
+      vars:
+        pull_images_refs: ["{{ website_image }}@{{ website_image_digest }}"]
+
     - name: Deploy the website
       community.docker.docker_compose_v2:
         project_src: "{{ website_dir }}"

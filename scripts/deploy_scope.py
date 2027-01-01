@@ -34,6 +34,15 @@ SERVICES = ["base", "traefik", "website", "seafile"]
 
 VERSIONS = "group_vars/all/versions.yml"
 
+# Which service runs each image in versions.yml.
+IMAGES = {
+    "traefik": "traefik",
+    "website": "website",
+    "seafile": "seafile",
+    "mariadb": "seafile",
+    "memcached": "seafile",
+}
+
 # The first matching rule wins. A rule maps to a list of services, or "all".
 RULES = [
     # The deploy itself: a changed deploy is proven by running it.
@@ -86,8 +95,9 @@ def versions_scope(old_text, new_text):
     moved = sorted(key for key in set(old) | set(new) if old.get(key) != new.get(key))
     services = set()
     for key in moved:
-        if key.startswith("website_"):
-            services.add("website")
+        service = IMAGES.get(key.split("_image")[0])
+        if service:
+            services.add(service)
         else:
             return "all", f"{key} in versions.yml is not tied to one service"
     return sorted(services, key=SERVICES.index), ", ".join(moved) or "no key changed"

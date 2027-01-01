@@ -51,8 +51,12 @@ jobs:
     name: Provenance
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
     env:
       GH_TOKEN: ${{ github.token }}
+      GHCR_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Pinned images exist and were built by their release workflow
@@ -79,10 +83,6 @@ jobs:
       # The roles' Docker modules run on the system Python, as they do on the box.
       - name: Install the Docker SDK for the system Python
         run: sudo apt-get update && sudo apt-get install -y python3-docker
-      # The Traefik role loads its image from a tarball when it is missing. The
-      # tarball is not in the repo, so the image is pulled and the load is skipped.
-      - name: Pull the Traefik image
-        run: docker pull traefik:v2.11
       # Now and then something on the runner already listens on a port Traefik needs.
       - name: Free ports 80 and 443
         run: |

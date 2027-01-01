@@ -1,4 +1,4 @@
-# Managed by Ansible — roles/traefik/files/docker-compose.yml. Copied verbatim; edits on the VM are overwritten.
+# Managed by Ansible — roles/traefik/templates/docker-compose.yml.j2. Edits on the VM are overwritten.
 #
 # DEPLOY ORDER: This must be deployed FIRST.
 # Creates the traefik-public network that every other service attaches to.
@@ -8,13 +8,11 @@
 #   touch letsencrypt/acme.json && chmod 600 letsencrypt/acme.json
 #   docker compose up -d
 #
-# UPDATE TRAEFIK:
-#   docker compose pull && docker compose up -d
+# The image comes from group_vars/all/versions.yml.
 
 services:
   traefik:
-    image: traefik:v2.11
-    pull_policy: never # always use locally loaded image, never pull
+    image: {{ traefik_image }}@{{ traefik_image_digest }}
     container_name: traefik
     restart: unless-stopped
     ports:

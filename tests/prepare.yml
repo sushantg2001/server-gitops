@@ -19,5 +19,4 @@
         - "{{ traefik_dir }}/config"
         - "{{ traefik_dir }}/letsencrypt"
         - "{{ traefik_dir }}/logs"
-        - "{{ traefik_dir }}/images"
         - "{{ website_dir }}"

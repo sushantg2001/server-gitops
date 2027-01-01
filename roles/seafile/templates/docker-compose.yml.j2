@@ -1,4 +1,4 @@
-# Managed by Ansible — roles/seafile/files/docker-compose.yml. Copied verbatim; edits on the VM are overwritten.
+# Managed by Ansible — roles/seafile/templates/docker-compose.yml.j2. Edits on the VM are overwritten.
 #
 # Seafile owns ./data/ entirely, including its own conf/. The role never writes
 # in there — reference copies of those conf files are kept in
@@ -6,15 +6,12 @@
 #
 # To change it, edit this file, then run `just seafile -e @<secrets file>`.
 #
-# NEVER run docker pull — pull_policy: never enforces local image use. The role
-# loads each image from a tarball in /root/seafile/images/ when it is missing.
-# Secrets below are interpolated from /root/seafile/.env, which the role writes
+# The images come from group_vars/all/versions.yml. Secrets below are interpolated from /root/seafile/.env, which the role writes
 # from the values passed in when it is applied. Nothing secret is in this repo.
 
 services:
   db:
-    image: mariadb:10.11
-    pull_policy: never
+    image: {{ mariadb_image }}@{{ mariadb_image_digest }}
     container_name: seafile-mysql
     restart: unless-stopped
     environment:
@@ -32,8 +29,7 @@ services:
       retries: 5
 
   memcached:
-    image: memcached:1.6.18
-    pull_policy: never
+    image: {{ memcached_image }}@{{ memcached_image_digest }}
     container_name: seafile-memcached
     restart: unless-stopped
     entrypoint: memcached -m 256
@@ -41,8 +37,7 @@ services:
       - seafile-net
 
   seafile:
-    image: docker.seadrive.org/seafileltd/seafile-pro-mc:10.0-latest
-    pull_policy: never
+    image: {{ seafile_image }}@{{ seafile_image_digest }}
     container_name: seafile
     restart: unless-stopped
     volumes:

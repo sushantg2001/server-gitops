@@ -5,18 +5,18 @@ The reverse proxy and TLS for every service. It must run before any service that
 ## What it does
 
 1. Asserts `traefik_dashboard_password_hash` is set, except under `--check`.
-2. Copies `docker-compose.yml` and `traefik.yml`. A change to either restarts Traefik, since `traefik.yml` is static configuration read only at startup.
+2. Writes `docker-compose.yml` and copies `traefik.yml`. A change to either restarts Traefik, since `traefik.yml` is static configuration read only at startup.
 3. Copies `config/dynamic.yml`, which Traefik's file provider reloads by itself.
 4. Writes `config/auth.yml` from `templates/auth.yml.j2`, with mode `0600` and `no_log`. It holds the dashboard's basic-auth user.
 5. Makes sure `letsencrypt/acme.json` exists with mode `0600`, without truncating it. Traefik refuses to start if it is readable by others.
-6. Loads `traefik:v2.11` from `images/traefik-v2.11.tar` if it is not already present, since the compose file sets `pull_policy: never`.
+6. Pulls the image pinned in `group_vars/all/versions.yml` if the box does not have it, through [`pull_images`](../pull_images/README.md).
 7. Starts the project.
 
 ## Files
 
 | File | On the box | Notes |
 |---|---|---|
-| `files/docker-compose.yml` | `traefik/docker-compose.yml` | ports 80 and 443, the Docker socket read-only, creates `traefik-public` |
+| `templates/docker-compose.yml.j2` | `traefik/docker-compose.yml` | ports 80 and 443, the Docker socket read-only, creates `traefik-public` |
 | `files/traefik.yml` | `traefik/traefik.yml` | entrypoints, HTTP to HTTPS redirect, Let's Encrypt HTTP-01, Docker and file providers, `exposedByDefault: false` |
 | `files/config/dynamic.yml` | `traefik/config/dynamic.yml` | `secure-headers` and `www-redirect` middlewares, the dashboard router |
 | `templates/auth.yml.j2` | `traefik/config/auth.yml` | the `dashboard-auth` middleware |
