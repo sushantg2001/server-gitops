@@ -30,12 +30,11 @@ website_image: ghcr.io/sushantg2001/website
 website_image_digest: ""
 
 # ── Firewall ──────────────────────────────────────────────────────────────────
-# OFF by default, deliberately. Enabling ufw on a box that is currently
-# unfirewalled is the one task in this playbook that can lock you out of your
-# own VM. Turn it on only once you have console access as a fallback:
+# ON. On a new box, enabling ufw can lock you out, so leave it off for the first
+# run and turn it on with the provider's console open:
 #
-#   just base -e manage_firewall=true
-manage_firewall: false
+#   just base -e manage_firewall=false
+manage_firewall: true
 
 # ── Read-only runs ────────────────────────────────────────────────────────────
 # Every play becomes root unless this is true. The preview and the nightly drift
@@ -55,21 +54,31 @@ gitops_readonly: false
 #               that prints each container's image and state. Only a job in the
 #               check environment can log in as it.
 #
-# Set these before the first apply of the base play.
-admin_user: ""
-admin_ssh_public_keys: []
+# The admin keys are public keys. This one is the YubiKey's.
+admin_user: sushantg2001
+admin_ssh_public_keys:
+  - "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQCzLSfhLV4VKNk9odiui66ebt+IBRmgH13Uw2EgQRzlJtXi2Sh5chkmRCDYGiMP+073RvxyDSB3EsvODb9r0A4NxWfFX5xTgDMVM7BPQMnmbb3RUSM5i6bTWIV5Q1AlbTmzwyZkoP7qPzKsDmozDf6TbwZ+SXir29vcbR7INm/xuBclo1MFzu2Fvt86ZUDLnqfz+Dz8GsvHkPC0rKXbbEIfmHyrU3QtjIERYzOKaOXlZfrf6IwNOsqZ04er2g8WqOlDJMVzcxomtgt7oPJ0+JRNfDIxKTqpwdsuN6CgselZGUn95PBdDELl4lM4vxTPpPh1yQY+/qzZhRZbNGFzcfqlIFXB6gVqfmiKn7h0eryV0IIrfa+aBTyNrZoIeWjV7Gk+sA58UBfULX0YPbyw8ekSvJRgBg7/4G6w1JKARYSOmolrC67aqJvRRw3NbBbYPo4aL5U3S8wE+mkgyEbS36+0+0oafkLUlTDmQb3hnSZS0aYXGWVV6XdSigXtwnNBMrQFJr8GmD5ZyMk/UB3iYi/2DBdQwcnuUZIi3tYbK43lVDF26pmaMnKd3asbDyPq8wA10usMERZ9Nzwhw/b5WBU89Z8Qh3r0Dx3TqHKxyL+9DQ9885685swtNaBdZMR+d3ZpvJentxyy0NzjTP1DoZz6We2lp9JFaGIDBhWXrNqgRw== yubikey" # noqa: yaml[line-length]
 
-ci_repo: sushantg2001/server-gitops
+# How GitHub names this repo in its tokens: the owner and the repo, each with
+# its numeric id, so a renamed or re-created repo cannot pass for this one.
+# `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` prints it.
+ci_subject: repo:sushantg2001@58122819/server-gitops@1477048402
 ci_deploy_user: deploy
 ci_check_user: check
+
+# Directories the check user must not enter: service data and logs.
+ci_check_closed_dirs:
+  - "{{ traefik_dir }}/logs"
+  - "{{ seafile_dir }}/data"
+  - "{{ seafile_dir }}/mysql"
 
 # One line per login in /etc/opk/auth_id: the Linux user, and the token subject
 # that may log in as it.
 ci_logins:
   - principal: "{{ ci_deploy_user }}"
-    identity: "repo:{{ ci_repo }}:environment:deploy"
+    identity: "{{ ci_subject }}:environment:deploy"
   - principal: "{{ ci_check_user }}"
-    identity: "repo:{{ ci_repo }}:environment:check"
+    identity: "{{ ci_subject }}:environment:check"
 
 # opkssh, pinned to a release and checked against its sha256. CI installs the
 # same version from here. `oidc` makes a CI key expire with its token.
@@ -81,15 +90,19 @@ opkssh_github_issuer: https://token.actions.githubusercontent.com
 opkssh_github_client_id: github
 opkssh_key_expiry: oidc
 
-# OFF by default, deliberately, like the firewall: with this on and no working
-# admin login, the next sshd reload locks everyone out. Run the base play once
-# without it, log in as the admin user from a second terminal, then:
-#
-#   just base -e manage_ssh_hardening=true
-#
-# It turns off root login, passwords and keyboard-interactive login, limits
+# The id of the user opkssh runs as. Pinned, because the next free system id is
+# 999, which is also the id MariaDB runs as in its container. Sharing it would
+# make opkssh's user the owner of the database files on the box.
+opkssh_uid: 850
+
+# ON. It turns off root login, passwords and keyboard-interactive login, limits
 # logins to the three users above, and lets opkssh check CI keys.
-manage_ssh_hardening: false
+#
+# On a new box, leave it off for the first run, then log in as the admin user
+# from a second terminal before running the play again with it on:
+#
+#   just base -e manage_ssh_hardening=false
+manage_ssh_hardening: true
 sshd_service_name: ssh
 
 # ── Docker ────────────────────────────────────────────────────────────────────
