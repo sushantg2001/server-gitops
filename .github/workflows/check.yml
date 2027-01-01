@@ -1,0 +1,79 @@
+# Every night, compare the box with the last published release, read-only, and fail when they
+# differ. GitHub's failed-run email is the alert.
+#
+# It runs as the check user: no sudo, no Docker, nothing that can change the box or read a secret.
+# So it sees the managed files that hold no secret (a dry run with a diff) and what the containers
+# run (against the pinned image), and nothing else. Packages, users, the firewall rules and the
+# files rendered from secrets are not compared.
+#
+# Changes merged since the last release are not drift: the release is the desired state. After a
+# partly failed deploy, the services that went ahead differ from it, and are reported until the
+# fix is released.
+#
+# GitHub turns scheduled workflows off in a public repo after 60 days with no activity in it. Turn
+# this one back on from the Actions tab or with `gh workflow enable check.yml`.
+name: Drift check
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same queue as a deploy, so the two never look at the box at once.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  VM_HOST: ${{ vars.VM_HOST }}
+  VM_PORT: ${{ vars.VM_PORT }}
+  VM_KNOWN_HOSTS: ${{ vars.VM_KNOWN_HOSTS }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  drift:
+    name: Drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: check
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Find the last published release
+        id: release
+        run: |
+          tag="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$tag" ]; then
+            echo "::notice::There is no published release yet, so there is nothing to compare the box with."
+            echo "No published release yet, so nothing to compare with." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Comparing the box with release $tag." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: ${{ steps.release.outputs.tag != '' }}
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: ${{ steps.release.outputs.tag != '' }}
+        with:
+          python-version: "3.12"
+      - name: Install Ansible and its collections
+        if: ${{ steps.release.outputs.tag != '' }}
+        run: |
+          pip install ansible-core
+          ansible-galaxy collection install -r requirements.yml
+      - uses: ./.github/actions/box-login
+        if: ${{ steps.release.outputs.tag != '' }}
+        with:
+          user: check
+      - name: The managed files match the release
+        if: ${{ steps.release.outputs.tag != '' }}
+        run: scripts/check-box.sh --fail-on-change
+      - name: The containers match the release
+        if: ${{ steps.release.outputs.tag != '' }}
+        run: scripts/box-state.sh --fail-on-change
