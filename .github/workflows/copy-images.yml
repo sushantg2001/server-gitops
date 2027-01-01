@@ -1,0 +1,105 @@
+# Copies the images the services run into GHCR, as private packages. Run it once by hand before
+# the services are switched over to those copies:
+#
+#   gh workflow run copy-images.yml
+#
+# Each copy is the exact image the box runs today, by digest, so switching over upgrades nothing.
+# Running it again changes nothing.
+#
+# It uses this job's own token. GitHub links a package made that way to this repo, so later jobs
+# here can pull it with theirs, and there is no token to create or store.
+name: Copy images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copy-images
+  cancel-in-progress: false
+
+env:
+  GHCR: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  # These three are the unchanged images from Docker Hub.
+  open:
+    name: Copy ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: traefik
+            tag: v2.11
+            digest: sha256:2a2460731a47e9406dfdee0c52734b9b86509fe7e82e96ce06e91a49b83b1c71
+          - name: mariadb
+            tag: "10.11"
+            digest: sha256:8d9046cdb0b0961b3d2119bcb4bea62a185f11944be5968bc42b81d47801902e
+          - name: memcached
+            tag: 1.6.18
+            digest: sha256:4ab520657d9919221f752771bb013d632c9b39cea9dfae9162244b2e39885bcd
+    env:
+      SOURCE: docker.io/library/${{ matrix.name }}@${{ matrix.digest }}
+      DIGEST: ${{ matrix.digest }}
+      NAME: ${{ matrix.name }}
+      TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Log in to GHCR
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - name: Copy
+        run: docker buildx imagetools create --tag "$GHCR/$NAME:$TAG" "$SOURCE"
+      - name: The copy is the same image, and it is private
+        run: scripts/check-copy.sh "$GHCR/$NAME" "$DIGEST"
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+
+  # Seafile Pro is licensed and its registry needs a login, so the copy comes from the box. It waits
+  # for the others, which prove that new packages start out private.
+  seafile:
+    name: Copy seafile-pro-mc
+    needs: open
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: deploy
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      VM_HOST: ${{ vars.VM_HOST }}
+      VM_PORT: ${{ vars.VM_PORT }}
+      VM_KNOWN_HOSTS: ${{ vars.VM_KNOWN_HOSTS }}
+      SOURCE: docker.seadrive.org/seafileltd/seafile-pro-mc:10.0-latest
+      DIGEST: sha256:5955564a2452a99438bf704177e9c9975d519f80fa80b89bb09c97295ee653e4
+      TAG: 10.0.18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/box-login
+        with:
+          user: deploy
+      # The login lives in a directory of its own, gone afterwards, so the box keeps no token and
+      # root's own Docker login is left alone.
+      - name: Push it from the box
+        run: |
+          printf '%s' "$TOKEN" | ssh -p "$VM_PORT" "$VM_USER@$VM_HOST" "sudo -n bash -c '
+            set -euo pipefail
+            dir=\$(mktemp -d); trap \"rm -rf \$dir\" EXIT
+            docker --config \$dir login ghcr.io -u $GITHUB_ACTOR --password-stdin
+            docker tag $SOURCE $GHCR/seafile-pro-mc:$TAG
+            docker --config \$dir push --quiet $GHCR/seafile-pro-mc:$TAG'"
+        env:
+          TOKEN: ${{ github.token }}
+      - name: The copy is the same image, and it is private
+        run: scripts/check-copy.sh "$GHCR/seafile-pro-mc" "$DIGEST"
+        env:
+          GHCR_TOKEN: ${{ github.token }}
